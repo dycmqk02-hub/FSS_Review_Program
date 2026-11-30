@@ -939,6 +939,86 @@ class Report:
                                      단위=t['unit'], 유형=kind, 행=row_label, 열=col, 검증식=formula, 보고금액=reported,
                                      계산금액=calc, 차이=diff, 결과=res))
 
+    _L1 = {'유동자산', '비유동자산', '유동부채', '비유동부채'}
+
+    def _na_kind(self, r):
+        """순자산 구성표 행 분류: 'L1' 유동·비유동 소계, 'A0'/'L0' 자산·부채 합계(…자산의 공정가치 등), 'NET' 순자산, 'NCI', None(세부항목)"""
+        n = re.sub(r'\(.*?\)|^(차감|가산|계)[:：]?', '', ROMAN.sub('', r['n']))
+        if '순자산' in n:
+            return 'NET'
+        if '비지배' in n:
+            return 'NCI'
+        if n in self._L1:
+            return 'L1'
+        if re.search(r'자산의?(공정가치|장부금액|합계|총계)$|^자산(합계|총계|계)?$|식별가능한자산', n):
+            return 'A0'
+        if re.search(r'부채의?(공정가치|장부금액|합계|총계)$|^부채(합계|총계|계)?$|식별가능한부채', n):
+            return 'L0'
+        return None
+
+    def _netasset_hier(self, t, body):
+        """유동·비유동 소계 = Σ세부항목, 자산(부채) 합계 = Σ유동·비유동(없으면 Σ세부항목). 자산·부채 합계 행 dict 반환"""
+        kinds = [self._na_kind(r) for r in body]
+        tops = {}
+        for j in sorted({j for r in body for j in self._rowvec(t, r)}):
+            col = t['colnames'][j] or f'열{j + 1}'
+            val = lambda r: self._rowvec(t, r).get(j)
+            for i, (r, k) in enumerate(zip(body, kinds)):
+                if k == 'L1':   # 다음 소계/합계/순자산 행 전까지의 세부항목
+                    det = []
+                    for r2, k2 in zip(body[i + 1:], kinds[i + 1:]):
+                        if k2 is not None:
+                            break
+                        det.append(r2)
+                    if det and val(r) is not None:
+                        self._add_note(t, '세로합계', r['label'], col, val(r), sum(val(x) or 0 for x in det), len(det),
+                                       f"{ROMAN.sub('', r['label']).replace(' ', '')} = Σ세부항목({len(det)}행)")
+                elif k in ('A0', 'L0'):
+                    l1, det = [], []
+                    for r2, k2 in zip(body[i + 1:], kinds[i + 1:]):
+                        if k2 in ('A0', 'L0', 'NET', 'NCI'):
+                            break
+                        (l1 if k2 == 'L1' else det).append(r2)
+                    parts = l1 or det
+                    if parts and val(r) is not None:
+                        nm = '+'.join(ROMAN.sub('', x['label']).replace(' ', '') for x in l1) if l1 else f'Σ세부항목({len(det)}행)'
+                        self._add_note(t, '세로합계', r['label'], col, val(r), sum(val(x) or 0 for x in parts), len(parts),
+                                       f"{ROMAN.sub('', r['label']).replace(' ', '')} = {nm}")
+                    tops.setdefault(j, {})[k] = r
+        return tops
+
+    def _netasset_table(self, t) -> bool:
+        """사업결합 등 순자산 구성표: 식별가능한 자산·부채의 공정가치 계층 + 순자산 = 자산 - 부채 (- 비지배지분)"""
+        rows = [r for r in t['rows'] if r['nums']]
+        kinds = [self._na_kind(r) for r in rows]
+        if 'NET' not in kinds or not ({'A0', 'L1'} & set(kinds)) or not ({'L0'} & set(kinds) or any(
+                k == 'L1' and '부채' in r['n'] for r, k in zip(rows, kinds))):
+            return False
+        if any(re.search(r'처분(이익|손익|손실)', r['n']) for r in rows):
+            return False   # 종속기업 처분 표는 _disposal_table
+        i_net = kinds.index('NET'); r_net = rows[i_net]
+        body = rows[:i_net]
+        tops = self._netasset_hier(t, body)
+        for j, rep_v in self._rowvec(t, r_net).items():
+            tj = tops.get(j, {})
+            col = t['colnames'][j] or f'열{j + 1}'
+            val = lambda r: self._rowvec(t, r).get(j) or 0
+            if 'A0' in tj and 'L0' in tj:
+                a, l = tj['A0'], tj['L0']
+                calc = val(a) - abs(val(l)); desc = f"{ROMAN.sub('', a['label']).replace(' ', '')} - {ROMAN.sub('', l['label']).replace(' ', '')}"
+            else:   # 합계 행이 없으면 유동·비유동 소계로
+                calc, desc = 0, []
+                for r, k in zip(body, kinds[:i_net]):
+                    if k == 'L1':
+                        sgn = -1 if '부채' in r['n'] else 1
+                        calc += sgn * abs(val(r)); desc.append(('-' if sgn < 0 else '+') + r['n'])
+                desc = ' '.join(desc)
+            nci = next((r for r, k in zip(body, kinds) if k == 'NCI'), None)
+            if nci:
+                calc -= val(nci); desc += f' - 비지배지분({val(nci):,.0f})'
+            self._add_note(t, '산식(순자산)', r_net['label'], col, rep_v, calc, 2, f"순자산 = {desc}")
+        return True
+
     def _disposal_table(self, t) -> bool:
         """종속기업 처분(지배력 상실) 순자산 표:
         처분한 순자산 지배지분 장부금액 = 자산(유동·비유동 소계) - 부채(유동·비유동 소계) - 비지배지분(괄호 음수면 더해짐)
@@ -950,6 +1030,7 @@ class Report:
             return False
         r_cons = next((r for r in rows if re.search(r'이전대가|처분대가|대가', r['n']) and r is not r_gain), None)
         body = rows[:rows.index(r_net)]
+        self._netasset_hier(t, body)   # 유동·비유동 소계 = Σ세부항목
         for j, rep_v in self._rowvec(t, r_net).items():
             vals = [self._rowvec(t, r).get(j) for r in body]
             # 소계 행(바로 아래 연속 행들의 합) 아래 세부 행은 제외
@@ -986,7 +1067,7 @@ class Report:
         for t in self.note_tables:
             if not t['cols']:
                 continue
-            if self._disposal_table(t):
+            if self._disposal_table(t) or self._netasset_table(t):
                 self._continuity_columns(t)
                 continue
             self._foot_vertical(t)
