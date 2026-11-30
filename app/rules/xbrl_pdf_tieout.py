@@ -61,7 +61,7 @@ def load_statement_facts(source_path: str, kind: str):
         for name in sorted(role_elements(files['presentation'], role)):
             if _is_structural(name) and not name.endswith('Abstract'):
                 continue   # Abstract에 값을 태깅한 사례가 있어(태깅 오류) 값이 있으면 포함
-            by_date = {}
+            by_date, span = {}, {}
             for cid, val in facts.get(name, []):
                 ctx = contexts.get(cid)
                 if not ctx or val is None or len(ctx['dims']) != 1 or next(iter(ctx['dims'].values())) != member:
@@ -71,14 +71,19 @@ def load_statement_facts(source_path: str, kind: str):
                 except ValueError:
                     continue
                 if ctx['instant']:
-                    d = ctx['instant']
+                    d, days = ctx['instant'], 0
                 elif ctx['start'] and ctx['end']:
                     days = (date.fromisoformat(ctx['end']) - date.fromisoformat(ctx['start'])).days
-                    if days < 300:          # 연간 감사보고서: 12개월 기간만
+                    if days < 80:           # 월·분기 미만 기간은 제외
                         continue
                     d = ctx['end']
                 else:
                     continue
+                # 같은 종료일의 기간 값이 여럿이면 가장 긴 기간(회계기간 전체)을 쓴다
+                # - 12개월 결산뿐 아니라 리츠 6개월 결산도 대사되도록(이전에는 300일 미만을 모두 버림)
+                if d in span and span[d] > days:
+                    continue
+                span[d] = days
                 by_date[d] = v
                 dates.add(d)
             if by_date:
