@@ -60,6 +60,17 @@ def run_case(cur, prior, xbrl):
         t = xt.tieout(rep, os.path.join(SAMPLES, xbrl[0]), xbrl[1])
         s = xt.summary(t)
         out['xbrl'] = [s['total'], s['ok'], s['mismatch'], s['other']]
+    # 같은 보고서의 다른 형식과 대사: 원문 케이스는 같은 이름의 PDF와(PDF ↔ 원문), XBRL이 있으면 주석 ↔ XBRL
+    if cur.endswith('.dsd') and os.path.exists(os.path.join(SAMPLES, cur[:-4] + '.pdf')):
+        from app.rules import format_compare as fc
+        prep_pdf = af.Report(os.path.join(SAMPLES, cur[:-4] + '.pdf')).run()
+        s = fc.summary(fc.compare_pdf_dsd(rep, prep_pdf), '')
+        out['pdf_dsd'] = [s['total'], s['ok'], s['mismatch'], s['other']]
+        if xbrl and os.path.exists(os.path.join(SAMPLES, xbrl[0])):
+            from app import doc_sources as ds
+            xrep = af.Report(ds.with_kind(os.path.join(SAMPLES, xbrl[0]), '연결' if xbrl[1] == 'consolidated' else '별도')).run()
+            s = fc.summary(fc.compare_notes_xbrl(rep, xrep, '원문'), '')
+            out['note_xbrl'] = [s['total'], s['ok'], s['mismatch'], s['other']]
     if prior and os.path.exists(os.path.join(SAMPLES, prior)):
         prep = af.Report(os.path.join(SAMPLES, prior)).run()
         fs = af.compare_prior_fs(rep, prep)

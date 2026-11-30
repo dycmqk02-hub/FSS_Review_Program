@@ -109,6 +109,7 @@ class App(ctk.CTk, *_DND_BASES):
         self.xbrl_source_path = None
         self.xbrl_verify_var = ctk.BooleanVar(value=True)
         self.auto_summary = None
+        self.alt_files = {}
         self.company_var = ctk.StringVar(value="")
         self.period_var = ctk.StringVar(value="")
         self.last_result = None
@@ -433,8 +434,12 @@ class App(ctk.CTk, *_DND_BASES):
         self.fs_type.set(res["fs_type"])
         for attr in SLOT_ATTR.values():
             setattr(self, attr, None)
+        self.alt_files = {}
         for slot, path in res["files"].items():
-            setattr(self, SLOT_ATTR[slot], path)
+            if slot.endswith("_alt"):
+                self.alt_files[slot] = path   # 같은 보고서의 다른 형식(PDF ↔ 원문 대사용)
+            else:
+                setattr(self, SLOT_ATTR[slot], path)
         self.xbrl_source_path = res["xbrl_source"]
         self._rebuild_file_section()
         lines = [f"✓ {SLOT_LABEL[slot]}: {name} [{kind}]" for slot, name, kind in res["assign"]]
@@ -485,9 +490,14 @@ class App(ctk.CTk, *_DND_BASES):
             for k in ("prior_main", "prior_consol", "prior_separate"):
                 if getattr(self, f"{k}_pdf_path", None):
                     files[k] = getattr(self, f"{k}_pdf_path")
+        if report_type == "감사":
+            for k, v in (getattr(self, "alt_files", None) or {}).items():
+                base = k[:-4]
+                if base in files:
+                    files[k] = v
         # XBRL ZIP에는 연결·별도가 함께 있으므로 입력 칸에 맞춰 어느 쪽을 읽을지 붙여 준다
         side = {"consol": "연결", "prior_consol": "연결", "separate": "별도", "prior_separate": "별도",
-                "main": fs_type, "prior_main": fs_type}
+                "main": fs_type, "prior_main": fs_type, "consol_alt": "연결", "separate_alt": "별도", "main_alt": fs_type}
         files = {k: (doc_sources.with_kind(v, side[k]) if doc_sources.detect_kind(str(v)) == "xbrl" else v)
                  for k, v in files.items()}
 
@@ -568,6 +578,7 @@ class App(ctk.CTk, *_DND_BASES):
         self.prior_consol_pdf_path = None
         self.prior_separate_pdf_path = None
         self.xbrl_source_path = None
+        self.alt_files = {}
         self.xbrl_verify_var.set(True)
         self.last_result = None
 

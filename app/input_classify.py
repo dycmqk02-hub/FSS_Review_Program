@@ -19,7 +19,9 @@ from . import doc_sources as ds
 
 PRIORITY = {'dsd': 0, 'pdf': 1, 'xbrl': 2}
 SLOT_LABEL = {'consol': '당기 연결', 'separate': '당기 별도', 'prior_consol': '전기 연결',
-              'prior_separate': '전기 별도', 'main': '당기', 'prior_main': '전기'}
+              'prior_separate': '전기 별도', 'main': '당기', 'prior_main': '전기',
+              'consol_alt': '당기 연결(PDF↔원문 대사용)', 'separate_alt': '당기 별도(PDF↔원문 대사용)',
+              'main_alt': '당기(PDF↔원문 대사용)'}
 
 
 def _first_texts(path: str, kind: str, n: int = 15) -> list:
@@ -134,7 +136,10 @@ def classify(paths: list) -> dict:
         assign.append((slot, best['name'], best['kind_label']))
         for extra in lst[1:]:
             if extra['kind'] == 'xbrl' and key[1]:
-                xbrl_source = extra['path']   # 당기 XBRL = 계정 대사·증감분석 보조자료
+                xbrl_source = extra['path']   # 당기 XBRL = 계정 대사·증감분석·주석 대사 보조자료
+            elif key[1] and {best['kind'], extra['kind']} == {'dsd', 'pdf'} and f'{slot}_alt' not in files:
+                files[f'{slot}_alt'] = extra['path']   # 같은 보고서의 PDF ↔ 원문 대사용
+                assign.append((f'{slot}_alt', extra['name'], extra['kind_label']))
             elif extra['path'] != best['path']:
                 warnings.append(f"'{extra['name']}': {SLOT_LABEL[slot]}에 '{best['name']}'({best['kind_label']})를 사용해 보조로만 둠")
     used = {str(v) for v in files.values()} | ({xbrl_source} if xbrl_source else set())

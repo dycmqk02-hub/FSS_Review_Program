@@ -86,6 +86,15 @@ def _add_footing_sheets(wb, result: dict) -> None:
     for key, lbl in docs:
         prefix = f"{lbl}_" if len(docs) > 1 else ""
         af.add_excel_sheets(wb, lbl, sections[key]["footing"], prefix=prefix)
+        from .rules import format_compare as fc
+        d = sections[key]
+        if d.get("format_compare") is not None:
+            fc.add_sheet(wb, f"{prefix}PDF원문대사", d["format_compare"], "원문", "PDF",
+                         f"{lbl} 같은 보고서 PDF ↔ DART 원문 대사 (재무제표·주석 모든 숫자 칸, 같은 기간끼리)")
+        if d.get("note_xbrl") is not None:
+            nm = {"pdf": "PDF", "dsd": "원문"}.get(d.get("source_kind"), "보고서")
+            fc.add_sheet(wb, f"{prefix}주석XBRL대사", d["note_xbrl"], nm, "XBRL",
+                         f"{lbl} 주석 표 ↔ XBRL (XBRL에 태깅된 주석 표만 - 짝 없는 칸은 참고, 차이는 확인필요)")
     # '연결vs별도_금액비교' 시트는 사용자 요청으로 Excel에서 제외 (화면 '연결 vs 별도' 탭에는 계속 표시)
 
 

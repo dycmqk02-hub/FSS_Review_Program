@@ -862,7 +862,11 @@ class Report:
                 continue
             if cur is None:
                 continue
-            if text.startswith('(*') or text.startswith('*') or re.search(r'(니다|습니다)\.?\s*$', text) or text.startswith('(주석'):
+            # 각주 줄('(*1) 부동산담보신탁계약…')에서 표가 끝남. 단 '(*1) ㈜KB손해보험 156,000,000 130,000,000'처럼
+            # 각주 표시가 붙은 금액 행(셀 안 각주 기호가 줄 앞에 온 경우)은 표의 행으로 둔다
+            fn_row = text.startswith(('(*', '*')) and len(re.findall(r'\d{1,3}(?:,\d{3})+', text)) >= 2 \
+                and not re.search(r'(니다|습니다)\.?\s*$', text)
+            if (text.startswith('(*') or text.startswith('*')) and not fn_row or re.search(r'(니다|습니다)\.?\s*$', text) or text.startswith('(주석'):
                 close(); continue
             # row
             toks = l['toks']
