@@ -1019,6 +1019,35 @@ class Report:
             self._add_note(t, '산식(순자산)', r_net['label'], col, rep_v, calc, 2, f"순자산 = {desc}")
         return True
 
+    def _goodwill_table(self, t) -> bool:
+        """사업결합 영업권 표: 영업권(염가매수차익) = 이전대가 ± 조정 행.
+        '차감:' 행은 -|금액|, '가산:' 행은 +|금액| (괄호 표시 여부 무관), 그 밖의 행은 표시 금액 그대로. 염가매수차익은 절댓값 비교"""
+        rows = [r for r in t['rows'] if r['nums']]
+        if len(rows) < 3:
+            return False
+        last = rows[-1]; first = rows[0]
+        if not re.search(r'영업권|염가매수차익', last['n']) or not re.search(r'이전대가|취득대가|대가', first['n']):
+            return False
+        for j, gv in self._rowvec(t, last).items():
+            calc, parts = 0, []
+            for r in rows[:-1]:
+                v = self._rowvec(t, r).get(j)
+                if v is None:
+                    continue
+                nm = ROMAN.sub('', r['label']).replace(' ', '')
+                if r['n'].startswith('차감'):
+                    calc -= abs(v); parts.append('-' + nm)
+                elif r['n'].startswith('가산'):
+                    calc += abs(v); parts.append('+' + nm)
+                else:
+                    calc += v; parts.append(('+' if parts else '') + nm)
+            rep_v = gv
+            if '염가매수' in last['n'] and calc < 0 < gv:
+                calc = -calc   # 염가매수차익은 양수로 표시
+            self._add_note(t, '산식(차감)', last['label'], t['colnames'][j] or f'열{j + 1}', rep_v, calc, len(rows) - 1,
+                           f"{ROMAN.sub('', last['label']).replace(' ', '')} = " + ' '.join(parts)[:150])
+        return True
+
     def _disposal_table(self, t) -> bool:
         """종속기업 처분(지배력 상실) 순자산 표:
         처분한 순자산 지배지분 장부금액 = 자산(유동·비유동 소계) - 부채(유동·비유동 소계) - 비지배지분(괄호 음수면 더해짐)
@@ -1067,7 +1096,7 @@ class Report:
         for t in self.note_tables:
             if not t['cols']:
                 continue
-            if self._disposal_table(t) or self._netasset_table(t):
+            if self._disposal_table(t) or self._netasset_table(t) or self._goodwill_table(t):
                 self._continuity_columns(t)
                 continue
             self._foot_vertical(t)
@@ -1789,15 +1818,22 @@ class Report:
         rows = self.sce['rows']
         dated = [r for r in rows if SCE_DATE.search(r['label'])]
         if dated:
-            # 회계기간이 6개월·비역년이어도 맞도록 연도가 아니라 순서로 판정: 앞 절반 = 전기(초·말), 뒤 절반 = 당기
-            half = len(dated) // 2 if len(dated) >= 4 else 0
-            for k, r in enumerate(dated):
-                lab = r['label']
-                expected = '전기' if k < half else '당기'
-                good = expected in lab
-                self.special.append(dict(검증항목='자본변동표 기간 표기', 기준=lab, 기준금액=None,
-                                         대사=f'{k + 1}번째 기간행 → {expected}초/{expected}말 표기 기대',
-                                         대사금액=None, 차이=None, 결과='일치' if good else '표기 확인', 비고=f"p.{self.pg(r['page'])}"))
+            # 첫 '…말' 날짜 행까지 = 전기 블록, 그 뒤 = 당기 블록 (재작성 '수정전/재작성' 행, '(보고금액)' 표기 등 행 수가 달라도 대응)
+            # 반대 기간어('전기' 블록에 '당기'/'(당', 당기 블록에 '전기'/'(전')가 있을 때만 '표기 확인', 기간어가 없으면 참고
+            i_end = next((k for k, r in enumerate(dated) if re.search(r'말\)|기말', r['label'].replace(' ', ''))), None)
+            if i_end is not None and i_end < len(dated) - 1:
+                for k, r in enumerate(dated):
+                    lab = r['label'].replace(' ', '')
+                    exp, opp = ('전기', r'당기|\(당') if k <= i_end else ('당기', r'전기|\(전')
+                    if re.search(opp, lab):
+                        res = '표기 확인'
+                    elif exp in lab or exp[0] in re.sub(r'^[^(]*', '', lab)[:3]:
+                        res = '일치'
+                    else:
+                        res = '참고(기간어 없음)'
+                    self.special.append(dict(검증항목='자본변동표 기간 표기', 기준=r['label'], 기준금액=None,
+                                             대사=f"{'전기' if k <= i_end else '당기'} 블록의 {k + 1}번째 날짜행 → {exp} 표기 기대",
+                                             대사금액=None, 차이=None, 결과=res, 비고=f"p.{self.pg(r['page'])}"))
 
     def run(self):
         self.errors = []

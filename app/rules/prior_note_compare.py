@@ -122,6 +122,10 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
     rename = {_clean_title(r['cur_title']): _clean_title(r['prior_title']) for r in note_pairs if r['cur_no'] and r['prior_no']}
     c_cells = _cells(cur, '전기')
     p_cells = _cells(prior, '당기')
+    # 당기보고서 같은 칸의 당기금액 (0원 처리 기준: 당기·전기 모두 0이면 제외, 한쪽이라도 금액이 있으면 대사)
+    c_cy = _cells(cur, '당기')
+    for k, (v, info) in c_cells.items():
+        info['cy_val'] = c_cy[k][0] if k in c_cy else None
     # 제목이 바뀐 주석은 전기 제목 키로 맞춤
     c_cells = {(rename.get(k[0], k[0]),) + k[1:]: v for k, v in c_cells.items()}
     # 표 제목이 조금 바뀐 경우: 같은 주석 안에서 표 키를 유사도로 연결
@@ -233,10 +237,22 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
     for k, (cv, ci) in c_cells.items():
         pk = pairs.get(k)
         pv = p_cells.get(pk) if pk else None
-        # 당기보고서 기준: 당기보고서의 전기금액이 0('-')이고 전기보고서도 0이거나 짝이 없으면 검증 대상에서 제외
+        # 당기보고서 기준 (사용자 기준):
+        #  - 당기 0 · 전기 0 → 공시 불필요, 제외 (단, 전기보고서 당기금액이 있으면 불일치로 대사)
+        #  - 당기 금액 있음 · 전기 0 → 전기보고서 당기금액도 0(또는 해당 칸 없음)이면 '일치', 금액이 있으면 '불일치'
+        #  - 전기 금액 있음 → 전기보고서 당기금액과 대사
         if abs(cv) < 0.5 and (pv is None or abs(pv[0]) < 0.5):
+            cyv = ci.get('cy_val')
             if pv is not None:
                 used.add(pk)
+            if cyv is None or abs(cyv) < 0.5:
+                continue
+            out.append({'note': ci['note'], 'note_title': ci['note_title'], 'table': ci['table'], 'row': ci['row'],
+                        'col': ci['col'], 'unit': ci['unit'], 'cur_prior': ci['raw'], 'prior_cur': 0 if pv is not None else None,
+                        'cur_page': ci['page'], 'prior_page': pv[1].get('page') if pv else None,
+                        'prior_note': pv[1].get('note') if pv else None, 'prior_row': pv[1].get('row') if pv else None,
+                        'prior_note_title': pv[1].get('note_title') if pv else None,
+                        'result': '일치' if pv is not None else '일치(전기 0원 - 전기보고서 미공시)'})
             continue
         if pv is None:
             res, pval, pinfo = '전기보고서에 없음(신설·재분류·표 형식 변경 확인)', None, {}
@@ -254,7 +270,7 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
                     'prior_note_title': pinfo.get('note_title') if pv else None,
                     'result': res})
     for k, (pv, pi) in p_cells.items():
-        # 전기보고서 당기금액이 0('-')이고 당기보고서에 짝이 없는 칸 - 발생액·잔액이 없으면 공시를 생략할 수 있으므로 제외
+        # 전기보고서에만 있는 칸: 당기보고서 기준 대사 대상이 아니므로 결과에서는 뺀다(아래 후처리에서 짝 찾기용으로만 사용)
         if k not in used and abs(pv) >= 0.5:
             out.append({'note': None, 'note_title': pi['note_title'], 'table': pi['table'], 'row': pi['row'], 'col': pi['col'],
                         'unit': pi['unit'], 'cur_prior': None, 'prior_cur': pi['raw'], 'cur_page': None,
@@ -282,6 +298,7 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
             for x in list(unpaired_prior.values()):
                 if x['row'] == r['row'] and x['col'] == r['col'] and x['prior_cur'] == r['cur_prior']:
                     out.remove(x); unpaired_prior.pop(id(x)); break
+    out = [r for r in out if r['cur_prior'] is not None]   # 당기보고서 기준 - 전기보고서에만 있는 칸은 결과에서 제외
     order = {'불일치(재작성·재분류 확인)': 0, '단수차이': 1}
     out.sort(key=lambda r: (order.get(r['result'], 3 if r['result'] == '일치' else 2), r['note'] or 999))
     return out
@@ -298,7 +315,7 @@ def summary(note_list: list, note_nums: list, fs_rows: list) -> dict:
         'num_total': sum(1 for r in note_nums if r['cur_prior'] is not None and r['prior_cur'] is not None),
         'num_ok': cnt(note_nums, 'result', '일치'), 'num_round': cnt(note_nums, 'result', '단수차이'),
         'num_mismatch': cnt(note_nums, 'result', '불일치(재작성·재분류 확인)'),
-        'num_unpaired': sum(1 for r in note_nums if r['cur_prior'] is None or r['prior_cur'] is None),
+        'num_unpaired': sum(1 for r in note_nums if str(r['result']).startswith(('전기보고서에 없음', '당기보고서에 없음'))),
     }
 
 
