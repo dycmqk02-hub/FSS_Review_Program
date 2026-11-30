@@ -83,7 +83,7 @@
    "num_total": 724,
    "num_ok": 717,
    "num_mismatch": 7,
-   "num_unpaired": 86
+   "num_unpaired": 47
   }
  },
  "unison_separate": {
@@ -172,7 +172,7 @@
    "num_total": 638,
    "num_ok": 633,
    "num_mismatch": 5,
-   "num_unpaired": 65
+   "num_unpaired": 42
   }
  },
  "shinhan_consol": {
@@ -233,7 +233,7 @@
    "num_total": 323,
    "num_ok": 322,
    "num_mismatch": 1,
-   "num_unpaired": 29
+   "num_unpaired": 19
   }
  },
  "shinhan_separate": {
@@ -294,7 +294,7 @@
    "num_total": 251,
    "num_ok": 251,
    "num_mismatch": 0,
-   "num_unpaired": 33
+   "num_unpaired": 15
   }
  }
 }

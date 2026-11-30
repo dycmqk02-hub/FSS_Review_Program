@@ -254,7 +254,8 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
                     'prior_note_title': pinfo.get('note_title') if pv else None,
                     'result': res})
     for k, (pv, pi) in p_cells.items():
-        if k not in used:
+        # 전기보고서 당기금액이 0('-')이고 당기보고서에 짝이 없는 칸 - 발생액·잔액이 없으면 공시를 생략할 수 있으므로 제외
+        if k not in used and abs(pv) >= 0.5:
             out.append({'note': None, 'note_title': pi['note_title'], 'table': pi['table'], 'row': pi['row'], 'col': pi['col'],
                         'unit': pi['unit'], 'cur_prior': None, 'prior_cur': pi['raw'], 'cur_page': None,
                         'prior_page': pi['page'], 'prior_note': pi['note'],

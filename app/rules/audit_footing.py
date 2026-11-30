@@ -75,9 +75,9 @@ def extract(pdf_path):
 """
 
 FOOTER = '전자공시시스템'
-SCE_DATE = re.compile(r'(\d{4})(?:\.\d{2}\.\d{2}|년\s*\d{1,2}월\s*\d{1,2}일)')
+SCE_DATE = re.compile(r'(\d{4})(?:\.\s*\d{1,2}\.\s*\d{1,2}|년\s*\d{1,2}월\s*\d{1,2}일)')   # 2024.01.01 / 2024.1.1 / 2024. 4. 1 / 2024년 1월 1일
 BS_GROUP_HEADERS = {'유동자산', '비유동자산', '유동부채', '비유동부채'}
-ROMAN = re.compile(r'^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\.\s*')
+ROMAN = re.compile(r'^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|[\u2160-\u216B])\.\s*')   # ASCII(I, II…)와 유니코드 로마숫자(Ⅰ, Ⅱ…) 모두
 NOTE_HEAD = re.compile(r'^(\d{1,2})\.\s*([가-힣A-Za-z(].*)$')
 SUB_HEAD = re.compile(r'^\((\d{1,2})\)\s*(.*)$')
 SUBSUB_HEAD = re.compile(r'^(?:(\d{1,2})\)|[①-⑳]|[가-하]\.)\s*(.*)$')
@@ -220,10 +220,10 @@ class Report:
         self.fs_rows = rows
         self.parse_sce(sce_lines)
 
-    def _add_fs(self, stmt, item, formula, period, reported, calc, page, exact=True):
+    def _add_fs(self, stmt, item, formula, period, reported, calc, page, exact=True, result=None):
         diff = (reported or 0) - (calc or 0)
         self.fs_checks.append(dict(구분=stmt, 항목=item, 기간=period, 검증식=formula, 보고금액=reported,
-                                   계산금액=calc, 차이=diff, 결과=status(diff, 0, exact), 페이지=page))
+                                   계산금액=calc, 차이=diff, 결과=result or status(diff, 0, exact), 페이지=page))
 
     def foot_bs(self):
         rows = self.fs_rows['BS']
@@ -253,9 +253,23 @@ class Report:
             for hdr, det in gs:
                 if hdr is None or not det:
                     continue
+                # 'Ⅰ.유동자산 > (1)당좌자산 > 항목' 계층: 소계 행과 항목을 함께 더하면 2배 → 후보식 중 최소차이
+                cands = [('', det)]
+                det_c = self._collapse_subtotals(det)
+                if len(det_c) < len(det):
+                    cands.append((', 번호 없는 소계 행의 하위 제외', det_c))
+                for pat, nm in ((r'^\(\d+\)', '(1)'), (r'^\d+\.', '1.')):
+                    subh = [d for d in det if re.match(pat, d['label'])]
+                    if subh and len(subh) < len(det):
+                        cands += [(f', {nm} 소계 행만', subh), (f', {nm} 소계 행 제외', [d for d in det if d not in subh])]
                 for per in ('cy', 'py'):
-                    calc = sum(d[per] for d in det)
-                    self._add_fs(stmt, hdr['label'], f"{hdr['n']} = Σ하위 {len(det)}개 항목", per, hdr[per], calc, hdr['page'])
+                    best = min(cands, key=lambda c: abs((hdr[per] or 0) - sum((d[per] or 0) for d in c[1])))
+                    calc = sum((d[per] or 0) for d in best[1])
+                    res = None
+                    if hdr[per] and abs(hdr[per] + calc) < 0.5 and abs(hdr[per] - calc) >= 0.5 and LOSS_LABEL.search(hdr['n']):
+                        res = '일치(부호표시)'   # 결손금을 양수로 표시하고 하위 항목은 음수
+                    self._add_fs(stmt, hdr['label'], f"{hdr['n']} = Σ하위 {len(best[1])}개 항목{best[0]}", per, hdr[per], calc,
+                                 hdr['page'], result=res)
             # section total
             tot_key = [k for k in totals if sec and k.startswith(sec) and k.endswith('총계') and not re.search(r'과|와|및', k)]
             if tot_key:
@@ -263,10 +277,16 @@ class Report:
                 sec_tot[sec] = tr
                 parts = [h if h is not None else None for h, _ in gs]
                 for per in ('cy', 'py'):
-                    calc = 0
+                    calc = alt = 0
                     for h, det in gs:
-                        calc += h[per] if h is not None else sum(d[per] for d in det)
-                    self._add_fs(stmt, tr['label'], f"{tr['n']} = Σ{sec} 구분합계", per, tr[per], calc, tr['page'])
+                        v = h[per] if h is not None else sum((d[per] or 0) for d in det)
+                        calc += v or 0
+                        # 양수로 표시된 결손금은 차감 항목으로도 계산해 보고 더 맞는 쪽 채택
+                        alt += -(v or 0) if h is not None and (v or 0) > 0 and LOSS_LABEL.search(h['n']) else (v or 0)
+                    note = ''
+                    if abs((tr[per] or 0) - alt) < abs((tr[per] or 0) - calc):
+                        calc, note = alt, ' (양수 표시 결손금은 차감)'
+                    self._add_fs(stmt, tr['label'], f"{tr['n']} = Σ{sec} 구분합계{note}", per, tr[per], calc, tr['page'])
         tl = [v for k, v in totals.items() if '자본과부채' in k or '부채와자본' in k or '부채및자본' in k]
         if tl and '부채' in sec_tot and '자본' in sec_tot:
             for per in ('cy', 'py'):
@@ -326,11 +346,11 @@ class Report:
             if subs:
                 for per in ('cy', 'py'):
                     self._add_fs(stmt, rows[i_oci]['label'], f'기타포괄손익 = Σ세부항목 {len(subs)}개', per,
-                                 rows[i_oci][per], sum(r[per] for r in subs), rows[i_oci]['page'])
-            ni = get('당기순이익')
-            for per in ('cy', 'py'):
+                                 rows[i_oci][per], sum((r[per] or 0) for r in subs), rows[i_oci]['page'])
+            ni = get('당기순이익') or get('당기순손실') or get('당기순손익')
+            for per in ('cy', 'py') if ni else ():
                 self._add_fs(stmt, rows[i_tci]['label'], '총포괄손익 = 당기순이익 + 기타포괄손익', per, rows[i_tci][per],
-                             ni[per] + rows[i_oci][per], rows[i_tci]['page'])
+                             (ni[per] or 0) + (rows[i_oci][per] or 0), rows[i_tci]['page'])
         # 귀속
         for key, base in (('당기순이익(손실)의귀속', '당기순이익'), ('총포괄손익의귀속', '총포괄손익')):
             i = next((i for i, r in enumerate(rows) if key.replace('(손실)', '') in r['n'].replace('(손실)', '')), None)
@@ -349,6 +369,38 @@ class Report:
                 for per in ('cy', 'py'):
                     self._add_fs(stmt, rows[i]['label'], f'{base} = Σ귀속({len(subs)}개)', per, b[per],
                                  sum(r[per] for r in subs), rows[i]['page'])
+
+    @staticmethod
+    def _sce_subtotal_rows(seg):
+        """자본변동표 구간에서 '바로 위 연속 k(≥2)개 행의 합'과 모든 열이 같은 행(라벨 없는 소계: '총포괄이익(손실)' 등)의 id 집합"""
+        sub = set()
+        for i, r in enumerate(seg):
+            for k in range(2, i + 1):
+                grp = [g for g in seg[i - k:i] if id(g) not in sub]
+                if len(grp) < 2:
+                    continue
+                ok = any(v for v in r['vals'] if v) and all(
+                    abs((r['vals'][j] or 0) - sum((g['vals'][j] or 0) for g in grp)) < 0.5 for j in range(len(r['vals'])))
+                if ok:
+                    sub.add(id(r))
+                    break
+        return sub
+
+    @staticmethod
+    def _collapse_subtotals(det):
+        """번호 없는 소계 행 처리: 어떤 행이 바로 아래 연속 k(≥2)개 행의 합과 당기·전기 모두 같으면 소계로 보고
+        그 아래 k개 행을 뺀 목록을 돌려준다. (예: '영업으로부터 창출된 현금흐름' = 당기순손실 + 조정 + 순운전자본 변동)"""
+        out, i = [], 0
+        while i < len(det):
+            r = det[i]; out.append(r); hit = 0
+            for k in range(2, len(det) - i):
+                grp = det[i + 1:i + 1 + k]
+                if all(r[p] is not None and abs(r[p] - sum((g[p] or 0) for g in grp)) < 0.5 for p in ('cy', 'py')) and \
+                        any(r[p] for p in ('cy', 'py')):
+                    hit = k
+                    break
+            i += 1 + hit
+        return out
 
     @staticmethod
     def _cf_level(label):
@@ -385,6 +437,10 @@ class Report:
             if lv[i] == 0:
                 acts[r['n']] = r
             outflow = '유출' in r['n'] or '지출' in r['n']
+            det_c = self._collapse_subtotals(det)
+            if len(det_c) < len(det) and \
+                    abs(abs(r['cy'] or 0) - abs(sum(d['cy'] or 0 for d in det_c))) < abs(abs(r['cy'] or 0) - abs(sum(d['cy'] or 0 for d in det))):
+                det = det_c   # 번호 없는 소계 행과 그 하위 행을 함께 더하던 이중계산 방지
             for per in ('cy', 'py'):
                 calc = sum(d[per] or 0 for d in det)
                 # '현금유출액' 머리행은 음수(괄호), 하위 항목은 양수로 표시하는 서식: 재계산금액에 '-'를 붙여 차이를 계산
@@ -407,56 +463,118 @@ class Report:
                 self._add_fs(stmt, inc['label'], '현금증감 = 영업 + 투자 + 재무', per, inc[per],
                              sum(a[per] or 0 for a in list(acts.values())[:3]), inc['page'])
         if inc and beg and end:
+            # 증감 행과 기말 행 사이의 로마자 행(기초 제외) = 환율변동 효과, 연결범위변동 등 조정 항목 모두 합산
+            # ('Ⅳ. 환율변동효과 반영전 … 순증가'처럼 '환율'이 든 증감 행을 환율변동으로 오인하지 않도록 위치 기준)
+            ii = next(i for i, r in romans if r is inc); ie = next(i for i, r in romans if r is end)
+            adj = [r for i, r in romans if ii < i < ie and r is not beg and r['cy'] is not None]
+            label = '기말현금 = 증감 + 기초' + ''.join(' + ' + ROMAN.sub('', r['label'])[:20] for r in adj)
             for per in ('cy', 'py'):
-                self._add_fs(stmt, end['label'], '기말현금 = 증감 + 기초 + 환율변동', per, end[per],
-                             (inc[per] or 0) + (beg[per] or 0) + ((fx[per] or 0) if fx else 0), end['page'])
+                self._add_fs(stmt, end['label'], label, per, end[per],
+                             (inc[per] or 0) + (beg[per] or 0) + sum((r[per] or 0) for r in adj), end['page'])
+
+    @staticmethod
+    def _sce_unwrap(lines):
+        """자본변동표 줄 전처리 (셀 안 줄바꿈 대응).
+        1) 잘린 금액 잇기: '42,864,159,50' + 아랫줄 같은 x1 위치 '0' → '42,864,159,500', '(21,335,775,748' + ')' → 괄호 닫기
+        2) 금액만 있는 줄(라벨 없음)은 위아래 10pt 안의 라벨 줄에 합침"""
+        part = re.compile(r'^\(?-?\d{1,3}(,\d{3})*,\d{1,2}$')
+        openp = re.compile(r'^\(\d{1,3}(,\d{3})+$')
+        ls = [(pg, dict(l, toks=[dict(t) for t in l['toks']])) for pg, l in lines]
+        for i, (pg, l) in enumerate(ls):
+            for tk in l['toks']:
+                if not (part.match(tk['t']) or openp.match(tk['t'])):
+                    continue
+                for pg2, l2 in ls[i + 1:i + 3]:
+                    if pg2 != pg or l2['top'] - l['top'] > 22:
+                        break
+                    hit = next((t for t in l2['toks'] if abs(t['x1'] - tk['x1']) < 7 and re.fullmatch(r'\d{1,2}\)?|\)', t['t'])), None)
+                    if hit:
+                        if part.match(tk['t']):
+                            tk['t'] += hit['t'] if not (tk['t'].startswith('(') and not hit['t'].endswith(')')) else hit['t']
+                        else:
+                            tk['t'] += ')'
+                        l2['toks'].remove(hit)
+                        break
+        ls = [(pg, l) for pg, l in ls if l['toks']]
+        isnum = lambda t: parse_num(t) is not None or t in ('-', ')')
+        out = []
+        for i, (pg, l) in enumerate(ls):
+            if all(isnum(t['t']) for t in l['toks']):
+                # 라벨 없는 금액 줄 → 가까운 라벨 줄(같은 페이지, 10pt 이내)에 합침
+                cands = [(abs(l2['top'] - l['top']), j) for j, (pg2, l2) in enumerate(ls)
+                         if j != i and pg2 == pg and abs(l2['top'] - l['top']) <= 10 and not all(isnum(t['t']) for t in l2['toks'])]
+                if cands:
+                    j = min(cands)[1]
+                    ls[j][1]['toks'] = sorted(ls[j][1]['toks'] + l['toks'], key=lambda t: t['x0'])
+                    ls[j][1]['text'] = ' '.join(t['t'] for t in ls[j][1]['toks'])
+                    l['toks'] = []
+        return [(pg, l) for pg, l in ls if l['toks']]
 
     def parse_sce(self, lines):
+        lines = self._sce_unwrap(lines)
         # 열 위치: 기초/기말 행의 숫자 x1 군집
         xs = []
+        _boil = re.compile(r'부터|까지|\(당\)|\(전\)')
+        _amt = re.compile(r'^\(?-?\d{1,3}(,\d{3})+\)?$|^-$')
         for pg, l in lines:
-            if SCE_DATE.search(l['text']):
-                xs += [tk['x1'] for tk in l['toks'] if is_num_tok(tk['t'])]
+            # 표 위 '제 11 (당)기 2025년 1월 1일부터…' 기간 줄의 숫자(11)는 열이 아님 - 금액(콤마)·'-'만 사용.
+            # 기초·기말 행뿐 아니라 모든 금액 행을 본다(금액이 줄바꿈된 열도 '-' 위치로 잡히도록)
+            if not _boil.search(l['text'].replace(' ', '')):
+                xs += [tk['x1'] for tk in l['toks'] if _amt.match(tk['t'])]
         cols = []
         for x in sorted(xs):
             if cols and abs(cols[-1][-1] - x) < 12:
                 cols[-1].append(x)
             else:
                 cols.append([x])
-        cols = [sum(c) / len(c) for c in cols]
+        cols = [sum(c) / len(c) for c in cols if len(c) >= 3]
         # 헤더 단어 → 열 이름
-        hdr_tokens = []
-        first_data_top = None
-        for pg, l in lines:
-            if SCE_DATE.search(l['text']) and any(is_num_tok(tk['t']) for tk in l['toks']):
-                first_data_top = l['top']; break
-        for pg, l in lines:
-            txt = l['text'].replace(' ', '')
-            if first_data_top is not None and l['top'] >= first_data_top:
-                break
-            # 표 위 기간 문구(제16(당)기 ~부터 ~까지), 회사명, 단위 줄은 머리글이 아님
-            if re.search(r'부터|까지|현재|주식회사|단위|\(당\)|\(전\)', txt):
-                continue
-            if not any(is_num_tok(tk['t']) for tk in l['toks'] if tk['t'] not in ('-',)) and l['top'] < 260:
-                hdr_tokens += l['toks']
-        merged = []
-        i = 0
-        while i < len(hdr_tokens):
-            tk = hdr_tokens[i]
-            if tk['t'] in ('합', '총', '소') and i + 1 < len(hdr_tokens) and hdr_tokens[i + 1]['t'] == '계':
-                merged.append({'t': tk['t'] + '계', 'x0': tk['x0'], 'x1': hdr_tokens[i + 1]['x1']}); i += 2; continue
-            merged.append(tk); i += 1
+        # 첫 데이터 행: 콤마 금액이 있는 첫 줄 (표 위 '제 11 (당)기 2025년 1월 1일부터…' 기간 줄은 제외)
+        boiler = re.compile(r'부터|까지|현재|주식회사|단위|감사받지|재무제표|\(당\)|\(전\)')
+        amt = re.compile(r'^\(?-?\d{1,3}(,\d{1,3})+\)?$')   # 줄바꿈으로 잘린 금액('42,864,159,50')도 데이터로 인식
+        di = next((i for i, (pg, l) in enumerate(lines)
+                   if not boiler.search(l['text'].replace(' ', '')) and
+                   (any(amt.match(tk['t']) for tk in l['toks']) or SCE_DATE.search(l['text']))), None)
+        hdr_lines = []
+        if di is not None:
+            dpg = lines[di][0]
+            for pg, l in lines[:di]:
+                if pg != dpg:
+                    continue
+                if boiler.search(l['text'].replace(' ', '')) or any(amt.match(tk['t']) for tk in l['toks']) or SCE_DATE.search(l['text']):
+                    hdr_lines = []          # 기간·단위·회사명 줄 아래부터 머리글
+                    continue
+                hdr_lines.append(l)
         names = [''] * len(cols)
-        for tk in merged:
-            if tk['t'] in ('과', '목', '주석', '과목'):
-                continue
-            c = (tk['x0'] + tk['x1']) / 2
-            # 금액은 오른쪽 정렬: 열 j의 범위 = (앞 열 오른쪽 끝, 이 열 오른쪽 끝]. 가운데 정렬된 머리글이 속한 범위로 배정
-            j = next((k for k in range(len(cols)) if c <= cols[k] + 5 and (k == 0 or c > cols[k - 1] + 5)), None)
-            if j is not None and (j > 0 or c > cols[0] - 140):
-                names[j] += tk['t']
+        bounds = [(cols[k - 1] + 5 if k else -1e9, cols[k] + 5) for k in range(len(cols))]
+        col_of = lambda x: next((k for k, (a, b) in enumerate(bounds) if a < x <= b), None)
+        for l in hdr_lines:
+            toks = self._merge_tot(l['toks'])
+            # 붙어 있는 단어를 구(phrase)로 묶음 - 여러 열에 걸친 구는 묶음 머리글('지배기업의 소유주 지분')이라 열 이름에서 제외
+            phrases, cur = [], []
+            for tk in toks:
+                if cur and tk['x0'] - cur[-1]['x1'] > 3:   # 같은 구 안 단어 간격 ≈2pt, 이웃 열 머리글은 5pt 이상
+                    phrases.append(cur); cur = []
+                cur.append(tk)
+            if cur:
+                phrases.append(cur)
+            for ph in phrases:
+                text = ''.join(t['t'] for t in ph)
+                if text in ('과목', '과', '목', '주석', '구분', '구분주석'):
+                    continue
+                k0, k1 = col_of(ph[0]['x0'] + 8), col_of(ph[-1]['x1'] - 8)
+                if k0 is not None and k1 is not None and k1 > k0:
+                    continue
+                c = (ph[0]['x0'] + ph[-1]['x1']) / 2
+                k = col_of(c)
+                # 첫 열 머리글은 그 열 왼쪽으로 한 열 폭 안쪽만 (줄바꿈된 회사명 '…종속기/업' 같은 왼쪽 글자 제외)
+                w0 = (cols[1] - cols[0]) if len(cols) > 1 else 140
+                if k is not None and (k > 0 or c > cols[0] - w0 - 15):
+                    names[k] += text
         rows = []
         for pg, l in lines:
+            if re.search(r'부터|까지', l['text'].replace(' ', '')):
+                continue   # 표 위 기간 줄은 행이 아님
             vals = [None] * len(cols)
             label_toks = []
             for tk in l['toks']:
@@ -470,7 +588,7 @@ class Report:
             if all(v is None for v in vals):
                 continue
             rows.append(dict(page=pg, label=label, n=norm(label), vals=vals))
-        names = [re.sub(r'^(지배기업의?소유주(에게)?(지분)?)?(귀속되는자본)?', '', n) or n for n in names]
+        names = [re.sub(r'^(구분)?(자본(?=자본|지배))?(지배기업의?소유주(에게)?(지분)?)?(귀속되는(자본|지분))?', '', n) or n for n in names]
         self.sce = dict(cols=cols, names=names, rows=rows)
 
     def foot_sce(self):
@@ -494,10 +612,23 @@ class Report:
             if '초)' in r['label'] or r['n'].endswith('기초'):
                 start = i
             elif ('말)' in r['label']) and start is not None:
+                seg = rows[start + 1:i]
+                is_sub = lambda rr: bool(re.search(r'소계|합계|^계$', rr['n']))
+                is_rom = lambda rr: bool(ROMAN.match(rr['label']))
+                # 소계·합계 행, 로마자 구분 행(Ⅱ.총포괄손익 등)은 하위 항목과 이중 계산되므로 후보식 중 최소차이 채택
+                variants = [('', seg),
+                            (', 소계·합계 행 제외', [rr for rr in seg if not is_sub(rr)]),
+                            (', 로마자 구분 행 제외', [rr for rr in seg if not is_rom(rr)]),
+                            (', 소계·합계·구분 행 제외', [rr for rr in seg if not is_sub(rr) and not is_rom(rr)])]
+                _auto = self._sce_subtotal_rows([rr for rr in seg if not is_sub(rr) and not is_rom(rr)])
+                if _auto:
+                    variants.append((', 소계 성격 행 제외', [rr for rr in seg if not is_sub(rr) and not is_rom(rr) and id(rr) not in _auto]))
                 for j, nm in enumerate(names):
-                    calc = sum((rr['vals'][j] or 0) for rr in rows[start:i])
-                    self._add_fs(stmt, f"{r['label']} - {nm}", f'기말 = 기초 + Σ변동({i - start - 1}개)', '세로',
-                                 r['vals'][j] or 0, calc, r['page'])
+                    rep_v = r['vals'][j] or 0
+                    best = min(variants, key=lambda v: abs(rep_v - (rows[start]['vals'][j] or 0) - sum((rr['vals'][j] or 0) for rr in v[1])))
+                    calc = (rows[start]['vals'][j] or 0) + sum((rr['vals'][j] or 0) for rr in best[1])
+                    self._add_fs(stmt, f"{r['label']} - {nm}", f'기말 = 기초 + Σ변동({len(best[1])}개{best[0]})', '세로',
+                                 rep_v, calc, r['page'])
                 start = None
         self.sce_names = names
 
@@ -507,6 +638,8 @@ class Report:
         soft: 차이가 있어도 오류로 단정할 수 없는 대사(배당 미지급분, 표시 범위 차이 등) - 차이 시 '참고(soft)'."""
         diff = (a or 0) - (b or 0)
         res = status(diff, 0, True)
+        if res != OK and a and b and abs(a + b) < 0.5 and LOSS_LABEL.search(item + ' ' + a_desc + ' ' + b_desc):
+            res = '일치(부호표시)'   # 당기순손실을 한쪽은 양수, 다른 쪽은 음수로 표시
         if soft and res != OK:
             res = f'참고({soft})'
         if per is None:
@@ -529,7 +662,7 @@ class Report:
                       re.search(r'당기순(이익|손실|손익)', r['n'])), None)
         if ni and cf_ni:
             for per, _, pl in pers:
-                self._add_x(f'당기순이익: 포괄손익계산서 ↔ 현금흐름표 ({pl})', '포괄손익계산서 당기순이익', ni[per],
+                self._add_x(f'당기순이익: 포괄손익계산서 ↔ 현금흐름표 ({pl})', f"포괄손익계산서 {ni['label']}", ni[per],
                             f"현금흐름표 {cf_ni['label']}", cf_ni[per], per=per)
         # 2) 연결: 당기순이익 귀속 ↔ 자본변동표 당기순이익 행 (비지배지분 열 / 나머지)
         nci_col = next((j for j, nm in enumerate(names) if '비지배' in nm), None)
@@ -611,9 +744,9 @@ class Report:
         ni_sce = [r for r in rows if '당기순' in r['n']]
         tot_col = max((i for i, nm in enumerate(names) if '합계' in nm or '총계' in nm), default=len(names) - 1)
         if ni and len(ni_sce) >= 2:
-            self._add_x('당기순이익: 포괄손익계산서 ↔ 자본변동표 (전기)', '포괄손익계산서 당기순이익', ni['py'],
+            self._add_x('당기순이익: 포괄손익계산서 ↔ 자본변동표 (전기)', f"포괄손익계산서 {ni['label']}", ni['py'],
                         f'자본변동표 당기순이익 [{names[tot_col]}]', ni_sce[0]['vals'][tot_col])
-            self._add_x('당기순이익: 포괄손익계산서 ↔ 자본변동표 (당기)', '포괄손익계산서 당기순이익', ni['cy'],
+            self._add_x('당기순이익: 포괄손익계산서 ↔ 자본변동표 (당기)', f"포괄손익계산서 {ni['label']}", ni['cy'],
                         f'자본변동표 당기순이익 [{names[tot_col]}]', ni_sce[1]['vals'][tot_col])
         self._cross_more(ni, ni_sce, names, tot_col, rows, begs, ends)
         if len(ends) >= 2 and len(begs) >= 2:
@@ -643,9 +776,13 @@ class Report:
         re_col = next((j for j, nm in enumerate(names) if '결손금' in nm or '이익잉여금' in nm), None)
         if re_bs and ni and re_col is not None and len(begs) >= 2 and len(ends) >= 2:
             i0 = rows.index(begs[1]); i1 = rows.index(ends[1])
-            others = sum((r['vals'][re_col] or 0) for r in rows[i0 + 1:i1] if '당기순' not in r['n'])
+            # 소계·합계 행, 로마자 구분 행(Ⅱ.총포괄손익 등)은 하위 항목과 이중 계산되므로 제외
+            seg = [r for r in rows[i0 + 1:i1] if not re.search(r'소계|합계|^계$', r['n']) and not ROMAN.match(r['label'])]
+            subs = self._sce_subtotal_rows(seg)
+            seg = [r for r in seg if id(r) not in subs]
+            others = sum((r['vals'][re_col] or 0) for r in seg if '당기순' not in r['n'])
             # 연결은 이익잉여금에 지배기업 귀속분만 들어가므로 자본변동표 이익잉여금 열의 당기순이익을 사용
-            ni_re = next((r['vals'][re_col] for r in rows[i0 + 1:i1] if '당기순' in r['n'] and r['vals'][re_col] is not None), ni['cy'])
+            ni_re = next((r['vals'][re_col] for r in seg if '당기순' in r['n'] and r['vals'][re_col] is not None), ni['cy'])
             self._add_x('[연속성] 이익잉여금: 전기말 + 당기순이익 + 기타변동 = 당기말', '재무상태표 이익잉여금(당기말)', re_bs['cy'],
                         f'전기말 {re_bs["py"]:,.0f} + 순이익(이익잉여금 귀속) {ni_re:,.0f} + 기타 {others:,.0f}', re_bs['py'] + ni_re + others)
         # 자본변동표 기말 ↔ 재무상태표 자본항목
@@ -802,9 +939,55 @@ class Report:
                                      단위=t['unit'], 유형=kind, 행=row_label, 열=col, 검증식=formula, 보고금액=reported,
                                      계산금액=calc, 차이=diff, 결과=res))
 
+    def _disposal_table(self, t) -> bool:
+        """종속기업 처분(지배력 상실) 순자산 표:
+        처분한 순자산 지배지분 장부금액 = 자산(유동·비유동 소계) - 부채(유동·비유동 소계) - 비지배지분(괄호 음수면 더해짐)
+        처분이익(손실) = 이전대가 - 처분한 순자산 지배지분 장부금액. 처리했으면 True (단순 세로합계 대상 아님)"""
+        rows = [r for r in t['rows'] if r['nums']]
+        r_net = next((r for r in rows if '순자산' in r['n'] and re.search(r'장부금액|합계|지배지분', r['n'])), None)
+        r_gain = next((r for r in rows if re.search(r'처분(이익|손익|손실)', r['n'])), None)
+        if not r_net or not r_gain:
+            return False
+        r_cons = next((r for r in rows if re.search(r'이전대가|처분대가|대가', r['n']) and r is not r_gain), None)
+        body = rows[:rows.index(r_net)]
+        for j, rep_v in self._rowvec(t, r_net).items():
+            vals = [self._rowvec(t, r).get(j) for r in body]
+            # 소계 행(바로 아래 연속 행들의 합) 아래 세부 행은 제외
+            keep, i = [], 0
+            while i < len(body):
+                keep.append(i); hit = 0
+                for k in range(2, len(body) - i):
+                    sub = [v or 0 for v in vals[i + 1:i + 1 + k]]
+                    if vals[i] and abs(vals[i] - sum(sub)) < 0.5 + k * 0.5 * (t['unit'] != '원'):
+                        hit = k; break
+                i += 1 + hit
+            sect = {'유동자산', '비유동자산', '유동부채', '비유동부채'}
+            if any(re.sub(r'\(.*?\)', '', r['n']) in sect for r in body):
+                # 유동·비유동 소계 행이 있는 서식: 소계 행과 비지배지분만 사용 (하위 1개짜리 소계도 이중계산 방지)
+                keep = [i for i, r in enumerate(body) if re.sub(r'\(.*?\)', '', r['n']) in sect or '비지배' in r['n']]
+            calc, sign, parts = 0, 1, []
+            for i in keep:
+                r, v = body[i], vals[i] or 0
+                if '비지배' in r['n']:
+                    calc -= v; parts.append(f"-비지배지분({v:,.0f})")
+                    continue
+                if '부채' in r['n']:
+                    sign = -1
+                calc += sign * abs(v); parts.append(('+' if sign > 0 else '-') + ROMAN.sub('', r['label']).replace(' ', ''))
+            self._add_note(t, '산식(순자산)', r_net['label'], t['colnames'][j] or f'열{j + 1}', rep_v, calc, len(keep),
+                           '처분한 순자산 지배지분 = 자산 - 부채 - 비지배지분: ' + ' '.join(parts)[:120])
+            if r_cons and j in self._rowvec(t, r_cons) and j in self._rowvec(t, r_gain):
+                cons = self._rowvec(t, r_cons)[j]
+                self._add_note(t, '산식(차감)', r_gain['label'], t['colnames'][j] or f'열{j + 1}', self._rowvec(t, r_gain)[j],
+                               cons - rep_v, 2, f"처분이익(손실) = {ROMAN.sub('', r_cons['label']).replace(' ', '')} - 처분한 순자산 지배지분")
+        return True
+
     def foot_notes(self):
         for t in self.note_tables:
             if not t['cols']:
+                continue
+            if self._disposal_table(t):
+                self._continuity_columns(t)
                 continue
             self._foot_vertical(t)
             self._foot_horizontal(t)
@@ -1165,7 +1348,8 @@ class Report:
                                                override='부호표시 확인')
                                 continue
                         self._add_note(t, kind, r['label'], t['colnames'][j] or f'열{j + 1}', val, calc, len(rf), formula)
-                    rf = None; seg, last_break, last_hdr = [], 0, 0
+                    # 기말 행을 소계로 넘겨 둔다: 뒤의 '차감: 유동성대체' → '합계'(비유동) = 기말 + 차감 행 으로 검증
+                    rf = None; seg, last_break, last_hdr = [{'r': r, 'sub': True, 'cov': False}], 0, 0
                     continue
                 is_sub = n.endswith('소계') or n == '계'
                 if seg and all(e['sub'] for e in seg) and not is_sub and len(seg) == 1 and seg[0]['r']['n'] != '소계':
@@ -1185,7 +1369,8 @@ class Report:
                     cands = [('Σ직전 항목', [e['r'] for e in seg[last_break:] if not e['cov']]),
                              ('Σ구분내 항목', [e['r'] for e in seg[last_hdr:] if not e['cov'] and not e['sub']])]
                 else:
-                    cands = [('Σ(소계+미포함 항목)', [e['r'] for e in seg if not e['cov']]),
+                    cands = [('기말 + 이후 항목(차감 등)' if seg and seg[0]['r']['n'].startswith('기말') else 'Σ(소계+미포함 항목)',
+                              [e['r'] for e in seg if not e['cov']]),
                              ('Σ직전 소계 이후 항목', [e['r'] for e in seg[last_break:]]),
                              ('Σ전체 세부항목', [e['r'] for e in seg if not e['sub']]),
                              ('Σ직전 구분 항목', [e['r'] for e in seg[last_hdr:]])]
@@ -1467,11 +1652,17 @@ class Report:
         nat = next((t for t in self.note_tables if '성격별' in t['note_title']), None)
         if cogs and sga and nat:
             tot = next((r for r in nat['rows'] if self.is_total(r['n']) and r['nums']), None)
+            scale = {'천원': 1000, '백만원': 1e6, '원': 1}.get(nat['unit'], 1000)
             if tot:
                 for k, per in enumerate(('cy', 'py')):
-                    if k < len(tot['nums']):
-                        add(f"비용의 성격별 분류 합계 ({'당기' if per == 'cy' else '전기'})", '주석 성격별비용 합계(천원)', tot['nums'][k][0],
-                            '매출원가+판관비(천원 환산)', round((cogs[per] + sga[per]) / 1000), f"주석{nat['note']} p.{self.pg(nat['page'])}")
+                    if k < len(tot['nums']) and cogs[per] is not None and sga[per] is not None:
+                        # 주석 단위대로 환산, 매출원가를 괄호(음수)로 표시하는 서식이 있어 절댓값 비교, 천원 반올림 1단위는 단수차이
+                        a_ = abs(tot['nums'][k][0]); b_ = round((abs(cogs[per]) + abs(sga[per])) / scale)
+                        item = f"비용의 성격별 분류 합계 ({'당기' if per == 'cy' else '전기'})"
+                        self.special.append(dict(검증항목=item, 기준=f"주석 성격별비용 합계({nat['unit']})", 기준금액=a_,
+                                                 대사=f"매출원가+판관비({nat['unit']} 환산)", 대사금액=b_, 차이=a_ - b_,
+                                                 결과=status(a_ - b_, 2 if scale > 1 else 0, scale == 1),
+                                                 비고=f"주석{nat['note']} p.{self.pg(nat['page'])}"))
         # 성격별비용 합계가 일치하면 매출원가/판관비의 FS-주석 대사를 '합산 일치'로 갱신
         if cogs and sga and nat and all(c['결과'] == '일치' for c in self.special if '성격별' in c['검증항목']):
             for c in self.fs_note_checks:
@@ -1486,7 +1677,9 @@ class Report:
                 m = re.search(r'(?:1주당\s*)?액면(?:금액|가액|가)?\s*(?:은|:)?\s*([\d,]+)\s*원', l['text'])
                 if m and par is None:
                     par = float(m.group(1).replace(',', ''))
-        sh = next((t for t in self.note_tables if t['unit'] == '주' and any(r['n'].startswith('기말') for r in t['rows'])), None)
+        # 발행주식수 표: '주' 단위 + 기말 행 + 자본금(자본) 주석의 표만 (다른 주석의 주식수 표를 잡던 오탐 방지)
+        sh = next((t for t in self.note_tables if t['unit'] == '주' and any(r['n'].startswith('기말') for r in t['rows'])
+                   and re.search(r'자본금|자본', t['note_title'] or '')), None)
         cap = f(bs, '자본금')
         if sh and cap:
             end = next(r for r in sh['rows'] if r['n'].startswith('기말'))
@@ -1565,7 +1758,8 @@ class Report:
 STMT_KEY = {'재무상태표': '재무상태표', '포괄손익계산서': '손익계산서', '자본변동표': '자본변동표', '현금흐름표': '현금흐름표'}
 PERIOD = {'cy': '당기', 'py': '전기', '가로': '가로', '세로': '세로'}
 OK = '일치'
-OK_SET = ('일치', '일치(본문서술)', '일치(합산)', '일치(반올림범위)', '일치(주석금액)')
+OK_SET = ('일치', '일치(본문서술)', '일치(합산)', '일치(반올림범위)', '일치(주석금액)', '일치(부호표시)')
+LOSS_LABEL = re.compile(r'결손금|손실|미처리')   # 양수로 표시해도 차감 성격인 계정
 
 
 def to_calc_check(rep: Report) -> dict:

@@ -16,6 +16,68 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
+_KAM_REASON = re.compile(r"핵\s*심\s*감\s*사\s*사\s*항\s*으로\s*(결정|선정)(한|된|하게\s*된)\s*이유|^\s*[-·]?\s*(KAM\s*)?선정\s*이유")
+_KAM_FOOT = re.compile(r"전자공시시스템|귀중\s*$|^주식회사\s*\S+\s*$|^\S+\s*주식회사\s*$|^Page\s*\d+")
+
+
+def _kam_clean_title(ln: str) -> str:
+    ln = re.sub(r"^\s*(\(\d+\)|\d+[.)]|[가-하][.)]|[-•·ㆍ]|[①-⑳])\s*", "", ln.strip())
+    return ln.strip(" <>【】[]").strip()
+
+
+def extract_kam(text: str) -> list[str]:
+    """핵심감사사항(KAM) 선정 항목 (여러 개면 모두).
+    1) '핵심감사사항으로 결정(선정)한 이유' 소제목 바로 위 줄 = KAM 제목
+    2) 소제목이 없으면 KAM 단락 안의 번호 제목('(1) 자산손상', '가. …', '<…>')
+    3) 제목이 없는 서식(골프존 등)은 결정 이유 문장의 '…을/로 (한정하여) 핵심감사사항으로 선정/식별/포함' 앞 구절"""
+    i0 = re.search(r"(?m)^\s*핵\s*심\s*감\s*사\s*사\s*항\s*$", text)
+    if not i0:
+        return None   # KAM 단락 없음 (감사인 책임 문단에 '핵심감사사항' 단어만 있는 경우 포함)
+    rest = text[i0.end():]
+    ends = [m.start() for m in re.finditer(r"(?m)^\s*(기\s*타\s*사\s*항|(연결)?재무제표에\s*대한\s*경영진|강\s*조\s*사\s*항)", rest)]
+    block = rest[:min(ends)] if ends else rest[:6000]
+    lines = [x.strip() for x in block.splitlines() if x.strip() and not _KAM_FOOT.search(x.strip())]
+    titles = []
+    reason_idx = [k for k, ln in enumerate(lines) if _KAM_REASON.search(ln)]
+    for k in reason_idx:
+        prev = lines[k - 1] if k > 0 else ""
+        if prev and len(prev) <= 70 and not prev.endswith(("다.", "다")) and "핵심감사사항" not in prev.replace(" ", "") \
+                and not re.match(r"^[ㆍ•]", prev):
+            titles.append(_kam_clean_title(prev))
+        else:
+            titles.append(None)
+    if not reason_idx:   # 소제목 없는 서식: 번호 제목
+        for k, ln in enumerate(lines):
+            if re.match(r"^\s*(\(\d+\)|\d+\.|[가-하]\.|<)\s*\S", ln) and len(ln) <= 70 and not ln.endswith(("다.", "다")) \
+                    and "핵심감사사항" not in ln.replace(" ", "") and (k == 0 or lines[k - 1].endswith(("다.", "다", "니다."))):
+                titles.append(_kam_clean_title(ln))
+    if not titles and not reason_idx:   # 번호 없는 제목: '…다.' 다음 줄의 짧은 줄 + 그 뒤 본문 (신한알파리츠 등)
+        for k in range(1, len(lines) - 1):
+            ln = lines[k]
+            if 4 <= len(ln) <= 40 and not ln.endswith((".", ":", "다")) and lines[k - 1].endswith("다.") \
+                    and len(lines[k + 1]) > 25 and not re.match(r"^[\d(①-⑳•·ㆍ\-]", ln) and "핵심감사사항" not in ln:
+                titles.append(_kam_clean_title(ln))
+    if not titles or any(x is None for x in titles):
+        # 제목 없는 KAM: 결정 이유 문장에서 선정 항목 구절 추출
+        joined = "".join(lines)
+        found = []
+        for m in re.finditer(r"([^.]{4,200}?)(?:을|를|으로|로)\s*(?:한정하여\s*)?핵\s*심\s*감\s*사\s*사\s*항\s*으로\s*(?:선정|결정|식별|포함)", joined):
+            ph = m.group(1)
+            ph = re.split(r"우리는|때문에|고려하여|따라서|이에\s*따라|,", ph)[-1].strip()
+            if ph and ph not in ("이", "이것", "해당 사항", "해당사항") and len(ph) >= 3:
+                # 줄을 이어 붙이며 사라진 띄어쓰기를 원문에서 되찾음
+                mm = re.search(r"\s*".join(map(re.escape, ph.replace(" ", ""))), block)
+                found.append(re.sub(r"\s+", " ", mm.group(0)).strip() if mm else ph)
+        it = iter(found)
+        titles = [x if x is not None else next(it, None) for x in titles] if titles else found
+    out = []
+    for x in titles:
+        x = re.sub(r"\s{2,}", " ", x or "").strip()
+        if x and x not in out:
+            out.append(x)
+    return out
+
+
 def detect_audit_opinion(text: str) -> dict:
     t = _norm(text)
     if _has(t, r"의견거절근거") or _has(t, r"의견을표명하지않습니다"):
@@ -44,23 +106,10 @@ def detect_audit_opinion(text: str) -> dict:
         checks.append({"item": "계속기업 언급 있음 - 중요한 불확실성 단락 필요 여부 육안 확인", "ok": None})
 
     kam = []
-    if "핵심감사사항" in t:
-        # '핵심감사사항으로 결정된 이유' 직전 줄을 KAM 제목으로 본다
-        for m in re.finditer(r"\n([^\n]{2,40})\n+\s*핵심감사사항으로\s*결정된\s*이유", text):
-            kam.append(m.group(1).strip())
-        if not kam:   # '결정된 이유' 소제목이 없는 서식: KAM 단락 안에서 문단 끝 다음의 짧은 제목 줄
-            i0 = re.search(r"(?m)^\s*핵\s*심\s*감\s*사\s*사\s*항\s*$", text)
-            i1 = re.search(r"(?m)^.{0,10}재무제표에\s*대한\s*경영진", text[i0.end():]) if i0 else None
-            if i0:
-                block = text[i0.end(): i0.end() + (i1.start() if i1 else 3000)]
-                # 페이지 넘김으로 끼어드는 머리글·바닥글(회사명, '주주 및 이사회 귀중', 전자공시시스템 Page n) 제거
-                lines = [x.strip() for x in block.splitlines() if x.strip() and not re.search(
-                    r'전자공시시스템|귀중\s*$|^주식회사\s*\S+\s*$|^\S+\s*주식회사\s*$', x.strip())]
-                for k in range(1, len(lines) - 1):
-                    ln = lines[k]
-                    if 4 <= len(ln) <= 40 and not ln.endswith(('.', ':', '다')) and lines[k - 1].endswith('다.') \
-                            and len(lines[k + 1]) > 25 and not re.match(r'^[\d(①-⑳•·\-]', ln):
-                        kam.append(ln)
+    kam = []
+    kam_found = extract_kam(text) if "핵심감사사항" in t else None
+    if kam_found is not None:
+        kam = kam_found
         checks.append({"item": f"핵심감사사항(KAM) 단락 존재 (감사기준서 701) - {len(kam)}건: " + (", ".join(kam) if kam else "제목 자동추출 실패"),
                        "ok": True})
         if kam:
@@ -83,7 +132,7 @@ def detect_audit_opinion(text: str) -> dict:
         checks.append({"item": f"감사보고서일 기재: {m.group(1)}.{int(m.group(2)):02d}.{int(m.group(3)):02d}", "ok": True})
     m = re.search(r"업무수행이사는([가-힣]{2,4})입니다", t)
     checks.append({"item": f"업무수행이사 이름 기재 (감사기준서 700 문단46)" + (f": {m.group(1)}" if m else " 미검출"), "ok": bool(m)})
-    return {"opinion_type": op, "checks": checks, "kam_titles": kam}
+    return {"opinion_type": op, "checks": checks, "kam_titles": kam, "kam_present": kam_found is not None}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -177,7 +226,7 @@ def build_overview(text: str, rep=None) -> list[dict]:
     else:
         gc = "없음"
     add("going_concern", "계속기업 관련 중요한 불확실성", gc)
-    add("kam", "핵심감사사항(KAM)", " / ".join(op.get("kam_titles") or []) or ("기재됨(제목 자동추출 실패)" if "핵심감사사항" in t else "없음"))
+    add("kam", "핵심감사사항(KAM)", " / ".join(op.get("kam_titles") or []) or ("기재됨(제목 자동추출 실패)" if op.get("kam_present") else "없음"))
     add("emphasis", "강조사항", _para_after(text, r"강\s*조\s*사\s*항") or "없음")
     add("other_matter", "기타사항", _para_after(text, r"기\s*타\s*사\s*항") or "없음")
 
