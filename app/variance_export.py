@@ -107,6 +107,7 @@ def export_full_excel(result: dict, path: str) -> None:
         _add_tail_sheets(wb, result)
         if "개요" in wb.sheetnames:
             wb.move_sheet("개요", offset=-wb.sheetnames.index("개요"))
+        _default_filters(wb)
         wb.active = 0
         wb.save(path)
         return
@@ -129,7 +130,26 @@ def export_full_excel(result: dict, path: str) -> None:
         _add_variance_sheets(wb, result)
 
     _add_tail_sheets(wb, result)
+    _default_filters(wb)
     wb.save(path)
+
+
+def _default_filters(wb, skip=("개요", "요약")) -> None:
+    """개요(요약) 시트를 제외한 모든 결과 시트에 기본 필터를 건다.
+    제목줄 = 위에서 10행 안에서 처음으로 모든 열이 채워진 행 (증감분석 시트처럼 제목·설명 행이 위에 있는 경우 대응)."""
+    from openpyxl.utils import get_column_letter
+    for ws in wb.worksheets:
+        if ws.title in skip or ws.auto_filter.ref or ws.max_row < 2 or ws.max_column < 2:
+            continue
+        hdr = None
+        for r in range(1, min(10, ws.max_row) + 1):
+            filled = sum(1 for c in range(1, ws.max_column + 1) if ws.cell(r, c).value not in (None, ""))
+            if filled == ws.max_column:
+                hdr = r
+                break
+        if hdr is None or hdr >= ws.max_row:
+            continue
+        ws.auto_filter.ref = f"A{hdr}:{get_column_letter(ws.max_column)}{ws.max_row}"
 
 
 def _add_audit_overview(wb, result: dict) -> None:

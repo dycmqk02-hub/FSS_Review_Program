@@ -123,6 +123,20 @@ def _audit_hours(rep) -> dict:
     return out
 
 
+def extract_auditor(text: str) -> str | None:
+    """감사인(회계법인) 이름. '대 주 회 계 법 인'처럼 자간을 띄운 표기도 공백을 없애고 읽는다.
+    감사인 서명부(‘업무수행이사는 …입니다’ 뒤 몇 줄)를 우선 보고, 없으면 보고서 전체에서 찾는다."""
+    rx = re.compile(r"([가-힣A-Za-z&]+회계법인)")
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines) if "업무수행이사" in l.replace(" ", "")), None)
+    order = (list(range(start, min(start + 15, len(lines)))) if start is not None else []) + list(range(len(lines)))
+    for i in order:
+        m = rx.search(lines[i].replace(" ", "").replace("\u3000", ""))
+        if m:
+            return m.group(1)
+    return None
+
+
 def build_overview(text: str, rep=None) -> list[dict]:
     """[{"key","label","value","prior_in_report"}] - 당기 보고서에서 읽은 개요 항목.
     prior_in_report: 당기 보고서 안에 전기 값이 함께 있는 항목(감사시간 등)의 전기 값."""
@@ -140,8 +154,7 @@ def build_overview(text: str, rep=None) -> list[dict]:
                   r"[\s\S]{0,20}?(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일", text)
     add("period", "회계기간", f"제{m.group(1)}기 {m.group(2)}.{int(m.group(3)):02d}.{int(m.group(4)):02d}~"
                           f"{m.group(5)}.{int(m.group(6)):02d}.{int(m.group(7)):02d}" if m else None)
-    m = re.search(r"([가-힣A-Za-z]+회계법인)", text)
-    add("auditor", "감사인", m.group(1) if m else None)
+    add("auditor", "감사인", extract_auditor(text))
     m = re.search(r"업무수행이사는\s*([가-힣]{2,4})\s*입니다", text)
     add("partner", "업무수행이사", m.group(1) if m else None)
     pos = t.find("업무수행이사는")
