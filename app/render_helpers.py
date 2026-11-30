@@ -117,7 +117,10 @@ def empty_note(parent, text):
 def render_checklist(container, items):
     section_title(container, "필수 기재사항 체크리스트 (검토: 준칙 문단46 / 감사: 감사기준서 700·701·570 등)")
     found_n = sum(1 for i in items if i["found"])
-    req_missing = [i for i in items if i.get("required") and not i["found"]]
+    req_missing = [i for i in items if i.get("required") and i["found"] is False]
+    if items and all(i["found"] is None for i in items):
+        empty_note(container, "XBRL만 입력되어 감사보고서 본문이 없습니다 - 필수 기재사항은 PDF·DART 원문으로 확인하십시오.")
+        return
     stat_row = ctk.CTkFrame(container, fg_color="transparent")
     stat_row.pack(fill="x", padx=4, pady=(0, 6))
     badge(stat_row, f"확인 {found_n}/{len(items)}", theme.ACCENT_SKY).pack(side="left", padx=4)
@@ -578,6 +581,8 @@ def render_overview(container, label, data):
         chg = ""
         if pv is not None and it["key"] not in NO_CHANGE_FLAG:
             chg = "변동" if str(pv).strip() != str(it["value"]).strip() else "동일"
+            if "XBRL에 없음" in str(pv) or "XBRL에 없음" in str(it["value"]):
+                chg = "비교불가(XBRL)"
         rows.append([it["label"], pv if pv is not None else ("-" if prior else "전기 보고서 미제공"), it["value"], chg])
     _simple_table(container, ["항목", "전기", "당기", "전기 대비"], rows, highlight_col=None, right_cols=(),
                   row_fills=[theme.VARIANCE_AMOUNT_COLOR if r[3] == "변동" else None for r in rows])   # 변동 = 연한 노랑

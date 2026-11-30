@@ -87,6 +87,13 @@ if errorlevel 1 (
 )
 
 :start_app
+REM ---- Optional: drag-and-drop support (tkinterdnd2). The program also runs without it. ----
+"%VENV_PY%" -c "import tkinterdnd2" >nul 2>nul
+if errorlevel 1 (
+    echo Installing optional drag-and-drop package...
+    "%VENV_PY%" -m pip install "tkinterdnd2>=0.3.0" >nul 2>nul
+    if errorlevel 1 echo [WARN] Drag-and-drop package not installed - use the file buttons instead.
+)
 echo Starting the program...
 "%VENV_PY%" main.py
 if errorlevel 1 (

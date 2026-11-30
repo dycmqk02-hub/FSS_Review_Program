@@ -179,6 +179,9 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
                 rest.append(ck)
         if len(rest) == 1 and len(free) == 1 and len(citems) == 1:
             pairs[rest[0]] = free[0][0]   # 동일 이름 행이 여럿이면 금액이 다른 나머지는 순서로 억지로 짝짓지 않음(오탐 방지)
+    # 1.5차: 행 이름이 한쪽에 포함된 경우(원문은 '그레이츠 강남 담보대출(후순위) 신한캐피탈㈜'처럼 셀 전체,
+    #        PDF는 줄바꿈으로 '신한캐피탈㈜'만) → 같은 표·같은 열·같은 금액(0 제외)이고 양쪽 모두 유일하면 연결
+    _contain_pass(c_cells, p_cells, pairs, lambda k: (k[0], k[1], _sp(k[4])))
     # 2차: 표 제목이 달라 못 찾은 칸 → 같은 주석 안에서 (구분, 행, 열, 순번)이 양쪽 모두 유일하면 연결
     pk_used = set(pairs.values())
     def loose(k):
@@ -230,6 +233,8 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
         for lk, cks in cl.items():
             if len(cks) == 1 and len(pl.get(lk, [])) == 1:
                 pairs[cks[0]] = pl[lk][0]
+    # 5.5차: 같은 주석 안에서 행·열 이름이 한쪽에 포함되고 금액이 같은 칸 (회사명 열 '㈜신한알파광교위탁관리 부동산투자회' 등)
+    _contain_pass(c_cells, p_cells, pairs, lambda k: (k[0],), col_too=True)
     # 6차: 행 이름이 바뀐 행 - 이미 짝지어진 칸으로 '당기 행 ↔ 전기 행' 대응을 알면, 같은 행의 나머지 칸(0 포함)을 열 기준으로 연결
     alias, bad = {}, set()
     for ck, pk in pairs.items():
@@ -329,6 +334,57 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
     order = {'불일치(재작성·재분류 확인)': 0, '단수차이': 1}
     out.sort(key=lambda r: (order.get(r['result'], 3 if r['result'] == '일치' else 2), r['note'] or 999))
     return out
+
+
+def _sp(s: str) -> str:
+    return re.sub(r'\s+', '', s or '')
+
+
+def _contains(a: str, b: str) -> bool:
+    a, b = _sp(re.sub(r'\(\*[^)]*\)|\*\d+', '', a)), _sp(re.sub(r'\(\*[^)]*\)|\*\d+', '', b))
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return len(short) >= 2 and short in long_
+
+
+def _contain_pass(c_cells: dict, p_cells: dict, pairs: dict, grp, col_too: bool = False) -> None:
+    """아직 짝이 없는 칸 중 grp가 같고 금액이 같으며(0 제외) 행 이름(col_too면 열 이름도)이 한쪽에 포함된 칸을
+    양쪽 모두 후보가 하나뿐일 때만 연결."""
+    used = set(pairs.values())
+    pc = {}
+    for k, (v, _) in p_cells.items():
+        if k not in used and round(v) != 0:
+            pc.setdefault(grp(k) + (round(v),), []).append(k)
+    cand, multi = {}, {}
+    for k, (v, _) in c_cells.items():
+        if k in pairs or round(v) == 0:
+            continue
+        # PDF는 줄바꿈 때문에 금액 줄에 계정명이 없는(빈 행 이름) 경우가 있음 → 열이 같으면 빈 이름도 후보
+        hits = [pk for pk in pc.get(grp(k) + (round(v),), [])
+                if (_contains(k[3], pk[3]) or (col_too and (not _sp(k[3]) or not _sp(pk[3]))))
+                and (not col_too or _contains(k[4], pk[4]) or _sp(k[4]) == _sp(pk[4]))]
+        if len(hits) > 1:   # 같은 금액 행이 여럿(당기순이익 = 총포괄이익)이면 이름이 정확히 같은 쪽으로 좁힌다
+            hits = [pk for pk in hits if _sp(k[3]) == _sp(pk[3])] or hits
+        if len(hits) > 1 and col_too:
+            hits = [pk for pk in hits if _sp(k[4]) == _sp(pk[4])] or hits
+        if len(hits) == 1:
+            cand[k] = hits[0]
+        elif hits:
+            multi.setdefault(tuple(sorted(hits)), []).append(k)
+    # 같은 후보 묶음을 가진 칸 수 = 후보 수(예: 당기순이익·총포괄이익이 같은 금액, PDF는 둘 다 빈 이름) → 표 안 순서대로 연결
+    for hs, cks in multi.items():
+        if len(hs) == len(cks):
+            for ck, pk in zip(sorted(cks, key=lambda x: list(c_cells).index(x)), sorted(hs, key=lambda x: list(p_cells).index(x))):
+                cand.setdefault(ck, pk)
+    rev = {}
+    for ck, pk in cand.items():
+        rev.setdefault(pk, []).append(ck)
+    for pk, cks in rev.items():
+        if len(cks) == 1:
+            pairs[cks[0]] = pk
 
 
 def _note_reclass(out: list) -> None:

@@ -46,6 +46,9 @@ if errorlevel 1 (
     goto fail
 )
 
+"%VENV_PY%" -m pip install "tkinterdnd2>=0.3.0"
+if errorlevel 1 echo [WARN] tkinterdnd2 not installed - EXE will have no drag-and-drop.
+
 echo [3/4] Cleaning previous build...
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
@@ -58,6 +61,7 @@ echo [4/4] Building with PyInstaller...
     --collect-all pdfplumber ^
     --collect-all pdfminer ^
     --collect-all pypdfium2 ^
+    --collect-all tkinterdnd2 ^
     main.py
 if errorlevel 1 (
     echo.

@@ -11,8 +11,22 @@ from . import theme, settings, render_helpers as rh
 from .review_engine import run_review, REPORT_TYPE_CHOICES, FS_TYPE_CHOICES, ACCOUNTING_STANDARD_CHOICES
 from .variance_export import export_full_excel
 from .settings_dialog import SettingsDialog
+from . import doc_sources
+
+try:   # 끌어다 놓기(선택): tkinterdnd2가 설치돼 있을 때만
+    from tkinterdnd2 import TkinterDnD, DND_FILES
+    _DND_BASES = (TkinterDnD.DnDWrapper,)
+except Exception:  # noqa: BLE001
+    TkinterDnD = DND_FILES = None
+    _DND_BASES = ()
 
 ctk.set_appearance_mode("light")
+
+FILE_TYPES = [("감사보고서 PDF·DART 원문·XBRL", "*.pdf *.dsd *.zip *.xml"), ("PDF", "*.pdf"),
+              ("DART 원문", "*.dsd *.xml"), ("XBRL ZIP", "*.zip"), ("모든 파일", "*.*")]
+SLOT_ATTR = {"main": "main_pdf_path", "consol": "consol_pdf_path", "separate": "separate_pdf_path",
+             "prior_main": "prior_main_pdf_path", "prior_consol": "prior_consol_pdf_path",
+             "prior_separate": "prior_separate_pdf_path"}
 
 APP_TITLE = "보고서 Review프로그램"
 
@@ -64,9 +78,16 @@ def _bind_thousands_separator(entry: ctk.CTkEntry, var: ctk.StringVar) -> None:
     var.trace_add("write", on_write)
 
 
-class App(ctk.CTk):
+class App(ctk.CTk, *_DND_BASES):
     def __init__(self):
         super().__init__()
+        self._dnd_ok = False
+        if TkinterDnD is not None:
+            try:
+                self.TkdndVersion = TkinterDnD._require(self)
+                self._dnd_ok = True
+            except Exception:  # noqa: BLE001
+                self._dnd_ok = False
         self.title(APP_TITLE)
         self.geometry("1360x880")
         self.minsize(1150, 720)
@@ -87,12 +108,19 @@ class App(ctk.CTk):
         self.prior_separate_pdf_path = None
         self.xbrl_source_path = None
         self.xbrl_verify_var = ctk.BooleanVar(value=True)
+        self.auto_summary = None
         self.company_var = ctk.StringVar(value="")
         self.period_var = ctk.StringVar(value="")
         self.last_result = None
 
         self._build_layout()
         self._rebuild_file_section()
+        if self._dnd_ok:
+            try:
+                self.drop_target_register(DND_FILES)
+                self.dnd_bind("<<Drop>>", lambda e: self._add_files(list(self.tk.splitlist(e.data))))
+            except Exception:  # noqa: BLE001
+                self._dnd_ok = False
 
     # ---------------------------------------------------------------- layout
     def _build_layout(self):
@@ -207,50 +235,37 @@ class App(ctk.CTk):
         # 묶어, PDF만 올리거나(자동 PDF/XBRL 기반 검증) 여기서 Excel 정밀검증 파일까지 준비해두면
         # (사람이 직접 검토·수정한 값) [▶ 리뷰 시작] 한 번으로 두 검증이 같은 탭(합계검증/연결 vs 별도)에
         # 함께 표시된다.
-        self.file_section_title = ctk.CTkLabel(s, text="⑥ 보고서 PDF 업로드", font=theme.FONT_SUBTITLE,
+        self.file_section_title = ctk.CTkLabel(s, text="⑥ 보고서 파일 업로드", font=theme.FONT_SUBTITLE,
                                                 text_color=theme.TEXT_MAIN, anchor="w")
         self.file_section_title.pack(fill="x", padx=22, pady=(0, 6))
 
         upload_card = ctk.CTkFrame(s, fg_color=theme.BG_CARD, corner_radius=10,
                                     border_width=1, border_color=theme.BORDER_SOFT)
         upload_card.pack(fill="x", padx=22, pady=(0, 4))
+        # 한 번에 올리기: PDF·DART 원문(.dsd)·XBRL ZIP을 섞어서 여러 개 → 유형·연결/별도·당기/전기를 내용으로 자동 분류
+        multi = ctk.CTkFrame(upload_card, fg_color="transparent")
+        multi.pack(fill="x", padx=10, pady=(10, 0))
+        ctk.CTkButton(multi, text="📂 파일 한 번에 올리기 (여러 개 선택)", corner_radius=8, height=34,
+                      fg_color=theme.ACCENT_PRIMARY, hover_color=theme.ACCENT_PRIMARY_HOVER,
+                      text_color=theme.TEXT_ON_ACCENT, command=self._browse_many).pack(fill="x")
+        ctk.CTkLabel(multi, text=("PDF·DART 원문(.dsd)·XBRL ZIP 어느 것이든, 섞어서 올려도 됩니다. "
+                                  "연결/별도·당기/전기는 파일 내용(표지 기수)으로 자동 분류합니다."
+                                  + (" 창에 끌어다 놓아도 됩니다." if self._dnd_ok else "")),
+                     font=theme.FONT_SMALL, text_color=theme.TEXT_SUB, anchor="w", justify="left",
+                     wraplength=250).pack(fill="x", pady=(4, 0))
+        self.auto_label = ctk.CTkLabel(multi, text="", font=theme.FONT_SMALL, text_color=theme.ACCENT_MINT_DARK,
+                                       anchor="w", justify="left", wraplength=250)
+        self.auto_label.pack(fill="x", pady=(4, 0))
+        ctk.CTkFrame(upload_card, fg_color=theme.BORDER_SOFT, height=1).pack(fill="x", padx=10, pady=(8, 0))
 
         self.file_section = ctk.CTkFrame(upload_card, fg_color="transparent")
         self.file_section.pack(fill="x", padx=10, pady=(10, 4))
         ctk.CTkFrame(s, fg_color="transparent", height=14).pack(fill="x")
 
-        # 옵션7: XBRL 데이터 (선택 - 증감분석 정밀도 향상)
-        ctk.CTkLabel(s, text="⑦ XBRL (선택) - PDF↔XBRL 대사·증감분석", font=theme.FONT_SUBTITLE,
-                     text_color=theme.TEXT_MAIN, anchor="w").pack(fill="x", padx=22, pady=(0, 4))
-        xbrl_frame = ctk.CTkFrame(s, fg_color=theme.BG_CARD, corner_radius=10,
-                                   border_width=1, border_color=theme.BORDER_SOFT)
-        xbrl_frame.pack(fill="x", padx=22, pady=(0, 4))
-        ctk.CTkCheckBox(xbrl_frame, text="XBRL활용 증감분석 (선택)", variable=self.xbrl_verify_var,
-                         font=theme.FONT_SMALL, text_color=theme.TEXT_SUB,
-                         fg_color=theme.ACCENT_PRIMARY, hover_color=theme.ACCENT_PRIMARY_HOVER,
-                         checkmark_color=theme.TEXT_ON_ACCENT, corner_radius=6,
-                         checkbox_width=16, checkbox_height=16).pack(anchor="w", padx=10, pady=(8, 2))
-        self.xbrl_path_label = ctk.CTkLabel(xbrl_frame, text="미체크시, XBRL활용 증감분석 생략",
-                                             font=theme.FONT_SMALL, text_color=theme.TEXT_SUB, anchor="w",
-                                             wraplength=230, justify="left")
-        self.xbrl_path_label.pack(fill="x", padx=10, pady=(0, 4))
-        xbrl_btn_row = ctk.CTkFrame(xbrl_frame, fg_color="transparent")
-        xbrl_btn_row.pack(fill="x", padx=10, pady=(0, 8))
-        xbrl_btn_font = ctk.CTkFont(family=theme.FONT_FAMILY, size=10)
-        ctk.CTkButton(xbrl_btn_row, text="ZIP파일 업로드", width=110, corner_radius=8,
-                      font=xbrl_btn_font,
-                      fg_color=theme.ACCENT_SKY, hover_color=theme.ACCENT_SKY_DARK,
-                      text_color=theme.TEXT_MAIN, command=self._browse_xbrl_zip).pack(side="left")
-        ctk.CTkButton(xbrl_btn_row, text="XBRL파일 폴더 선택", width=130, corner_radius=8,
-                      font=xbrl_btn_font,
-                      fg_color=theme.ACCENT_SKY, hover_color=theme.ACCENT_SKY_DARK,
-                      text_color=theme.TEXT_MAIN, command=self._browse_xbrl_folder).pack(side="left", padx=(6, 0))
         ctk.CTkLabel(
-            s, text="DART 원문 XBRL(ZIP 파일 또는 압축 해제한 폴더)을 업로드하면 재무상태표·"
-                    "손익계산서·자본변동표·현금흐름표 증감분석을 PDF 활용 시보다 더 정확하게 "
-                    "산출하고, 감사보고서 모드에서는 PDF 재무제표 계정별 금액을 XBRL과 대사합니다"
-                    "(전전기말 값으로 전기 기초 연속성도 확인). DART '원문XBRL' ZIP 1개만 올리면 되며 "
-                    "연결·별도가 모두 들어 있습니다. 올리지 않아도 PDF만으로 모든 풋팅이 수행됩니다.",
+            s, text="XBRL ZIP(DART '원문XBRL')을 PDF·원문과 함께 올리면 재무제표 계정별 XBRL 대사와 "
+                    "증감분석에 자동으로 쓰입니다. XBRL만 올려도 재무제표·주석 표 풋팅이 수행되지만, "
+                    "감사보고서 본문(KAM·서명부 등)은 XBRL에 없어 개요 일부는 'XBRL에 없음'으로 표시됩니다.",
             font=theme.FONT_SMALL, text_color=theme.TEXT_SUB, anchor="w", justify="left",
             wraplength=268,
         ).pack(fill="x", padx=22, pady=(2, 18))
@@ -345,57 +360,88 @@ class App(ctk.CTk):
             w.destroy()
 
         doc_word = "검토보고서" if self.report_type.get() == "분반기" else "감사보고서"
-        self.file_section_title.configure(text=f"⑥ {doc_word} PDF 업로드")
+        self.file_section_title.configure(text=f"⑥ {doc_word} 파일 업로드 (PDF·DART 원문·XBRL)")
 
         if self.fs_type.get() == "연결 vs 별도":
-            self._file_row(self.file_section, f"연결재무제표 {doc_word} PDF", "consol")
-            self._file_row(self.file_section, f"별도재무제표 {doc_word} PDF", "separate")
+            self._file_row(self.file_section, f"연결재무제표 {doc_word}", "consol", required=True)
+            self._file_row(self.file_section, f"별도재무제표 {doc_word}", "separate", required=True)
         else:
-            label = f"{self.fs_type.get()}재무제표 {doc_word} PDF"
-            self._file_row(self.file_section, label, "main")
+            label = f"{self.fs_type.get()}재무제표 {doc_word}"
+            self._file_row(self.file_section, label, "main", required=True)
         if self.report_type.get() == "감사":
             # 선택: 전기 감사보고서 - 개요(의견·KAM·강조사항·내부회계) 전기 대비 비교 + 당기 전기열 ↔ 전기 당기열 대사
             if self.fs_type.get() == "연결 vs 별도":
-                self._file_row(self.file_section, "(선택) 전기 연결 감사보고서 PDF", "prior_consol")
-                self._file_row(self.file_section, "(선택) 전기 별도 감사보고서 PDF", "prior_separate")
+                self._file_row(self.file_section, "(선택) 전기 연결 감사보고서", "prior_consol")
+                self._file_row(self.file_section, "(선택) 전기 별도 감사보고서", "prior_separate")
             else:
-                self._file_row(self.file_section, f"(선택) 전기 {self.fs_type.get()} 감사보고서 PDF", "prior_main")
+                self._file_row(self.file_section, f"(선택) 전기 {self.fs_type.get()} 감사보고서", "prior_main")
 
-    def _file_row(self, parent, label, key):
+    def _file_row(self, parent, label, key, required=False):
         frame = ctk.CTkFrame(parent, fg_color="transparent")
         frame.pack(fill="x", pady=(0, 8))
-        ctk.CTkLabel(frame, text=label, font=theme.FONT_SMALL, text_color=theme.TEXT_MAIN,
-                     anchor="w").pack(fill="x", pady=(0, 2))
-        path_label = ctk.CTkLabel(frame, text="선택된 파일 없음", font=theme.FONT_SMALL,
-                                   text_color=theme.TEXT_SUB, anchor="w")
+        head = ctk.CTkFrame(frame, fg_color="transparent")
+        head.pack(fill="x", pady=(0, 2))
+        ctk.CTkLabel(head, text=label, font=theme.FONT_SMALL, text_color=theme.TEXT_MAIN,
+                     anchor="w").pack(side="left")
+        if required:   # 필수 입력 표시 (위첨자 모양의 작은 빨간 *)
+            ctk.CTkLabel(head, text="*", font=ctk.CTkFont(family=theme.FONT_FAMILY, size=9, weight="bold"),
+                         text_color="#D9534F", anchor="n", height=10).pack(side="left", padx=(1, 0), anchor="n")
+        cur = getattr(self, SLOT_ATTR[key], None)
+        path_label = ctk.CTkLabel(frame, text=self._slot_text(cur) if cur else "선택된 파일 없음", font=theme.FONT_SMALL,
+                                   text_color=theme.ACCENT_MINT_DARK if cur else theme.TEXT_SUB, anchor="w",
+                                   wraplength=250, justify="left")
         path_label.pack(fill="x", pady=(0, 4))
 
         def browse():
-            path = fd.askopenfilename(title=label, filetypes=[("PDF 파일", "*.pdf")])
+            path = fd.askopenfilename(title=label, filetypes=FILE_TYPES)
             if not path:
                 return
-            setattr(self, f"{key}_pdf_path", path)
-            path_label.configure(text=os.path.basename(path), text_color=theme.ACCENT_MINT_DARK)
+            setattr(self, SLOT_ATTR[key], path)
+            path_label.configure(text=self._slot_text(path), text_color=theme.ACCENT_MINT_DARK)
 
         ctk.CTkButton(frame, text="파일 선택", corner_radius=8, height=30, fg_color=theme.ACCENT_SKY,
                       hover_color=theme.ACCENT_SKY_DARK, text_color=theme.TEXT_MAIN,
                       command=browse).pack(anchor="w")
 
-    # -------------------------------------------------------------- XBRL
-    def _browse_xbrl_zip(self):
-        path = fd.askopenfilename(title="XBRL ZIP 파일 선택", filetypes=[("ZIP 파일", "*.zip")])
-        if not path:
-            return
-        self.xbrl_source_path = path
-        self.xbrl_path_label.configure(text=f"ZIP: {os.path.basename(path)}", text_color=theme.ACCENT_MINT_DARK)
+    # ------------------------------------------------------- 파일 한 번에 올리기
+    @staticmethod
+    def _slot_text(path) -> str:
+        kind = doc_sources.KIND_LABEL.get(doc_sources.detect_kind(str(path)), "")
+        return f"{os.path.basename(str(path))}" + (f"  [{kind}]" if kind else "")
 
-    def _browse_xbrl_folder(self):
-        path = fd.askdirectory(title="XBRL 폴더 선택")
-        if not path:
+    def _browse_many(self):
+        paths = fd.askopenfilenames(title="감사보고서 파일 선택 (여러 개)", filetypes=FILE_TYPES)
+        if paths:
+            self._add_files(list(paths))
+
+    def _add_files(self, paths):
+        """올린 파일들을 내용으로 분류해 입력 칸에 배정 (재무제표 구분 버튼도 자동 선택)."""
+        from .input_classify import classify, SLOT_LABEL
+        paths = [p for p in paths if os.path.isfile(p)]
+        if not paths:
             return
-        self.xbrl_source_path = path
-        self.xbrl_path_label.configure(text=f"폴더: {os.path.basename(path) or path}",
-                                        text_color=theme.ACCENT_MINT_DARK)
+        self.auto_label.configure(text="파일 분류 중...", text_color=theme.TEXT_SUB)
+        self.update_idletasks()
+        try:
+            res = classify(paths)
+        except Exception as e:  # noqa: BLE001
+            mb.showerror("파일 분류 실패", f"파일을 읽지 못했습니다.\n\n{e}")
+            self.auto_label.configure(text="")
+            return
+        if self.report_type.get() != "감사":
+            self.report_type.set("감사")
+        self.fs_type.set(res["fs_type"])
+        for attr in SLOT_ATTR.values():
+            setattr(self, attr, None)
+        for slot, path in res["files"].items():
+            setattr(self, SLOT_ATTR[slot], path)
+        self.xbrl_source_path = res["xbrl_source"]
+        self._rebuild_file_section()
+        lines = [f"✓ {SLOT_LABEL[slot]}: {name} [{kind}]" for slot, name, kind in res["assign"]]
+        if res["xbrl_source"]:
+            lines.append(f"✓ XBRL 대사·증감분석: {os.path.basename(res['xbrl_source'])}")
+        lines += [f"※ {w}" for w in res["warnings"]]
+        self.auto_label.configure(text="\n".join(lines), text_color=theme.ACCENT_MINT_DARK)
 
     # ------------------------------------------------------------- 결과 파일명
     def _excel_default_basename(self) -> str:
@@ -422,23 +468,28 @@ class App(ctk.CTk):
         accounting_standard = self.accounting_standard.get()
         pm_consol = _parse_pm(self.pm_consol_var.get())
         pm_separate = _parse_pm(self.pm_separate_var.get())
-        xbrl_source = self.xbrl_source_path if self.xbrl_verify_var.get() else None
+        xbrl_source = self.xbrl_source_path
 
         doc_word = "검토보고서" if report_type == "분반기" else "감사보고서"
         if fs_type == "연결 vs 별도":
             if not self.consol_pdf_path or not self.separate_pdf_path:
-                mb.showwarning("파일 필요", f"연결·별도 {doc_word} PDF를 모두 선택해 주세요.")
+                mb.showwarning("파일 필요", f"연결·별도 {doc_word} 파일을 모두 선택해 주세요.")
                 return
             files = {"consol": self.consol_pdf_path, "separate": self.separate_pdf_path}
         else:
             if not self.main_pdf_path:
-                mb.showwarning("파일 필요", f"{doc_word} PDF를 선택해 주세요.")
+                mb.showwarning("파일 필요", f"{doc_word} 파일을 선택해 주세요.")
                 return
             files = {"main": self.main_pdf_path}
         if report_type == "감사":
             for k in ("prior_main", "prior_consol", "prior_separate"):
                 if getattr(self, f"{k}_pdf_path", None):
                     files[k] = getattr(self, f"{k}_pdf_path")
+        # XBRL ZIP에는 연결·별도가 함께 있으므로 입력 칸에 맞춰 어느 쪽을 읽을지 붙여 준다
+        side = {"consol": "연결", "prior_consol": "연결", "separate": "별도", "prior_separate": "별도",
+                "main": fs_type, "prior_main": fs_type}
+        files = {k: (doc_sources.with_kind(v, side[k]) if doc_sources.detect_kind(str(v)) == "xbrl" else v)
+                 for k, v in files.items()}
 
         self.settings["last_report_type"] = report_type
         self.settings["last_fs_type"] = fs_type
@@ -477,7 +528,7 @@ class App(ctk.CTk):
         self.run_btn.configure(state="normal", text="▶  리뷰 시작",
                                 fg_color=theme.ACCENT_PRIMARY, hover_color=theme.ACCENT_PRIMARY_HOVER)
         self.status_label.configure(text=f"오류: {err}")
-        mb.showerror("리뷰 실패", f"PDF 분석 중 오류가 발생했습니다.\n\n{err}")
+        mb.showerror("리뷰 실패", f"보고서 분석 중 오류가 발생했습니다.\n\n{err}")
 
     def _on_review_done(self, result: dict):
         self.progress.pack_forget()
@@ -521,7 +572,7 @@ class App(ctk.CTk):
         self.last_result = None
 
         self._rebuild_file_section()
-        self.xbrl_path_label.configure(text="미체크시, XBRL활용 증감분석 생략", text_color=theme.TEXT_SUB)
+        self.auto_label.configure(text="")
         for frame in self.scroll_frames.values():
             rh.clear(frame)
         self.export_xlsx_btn.configure(state="disabled")

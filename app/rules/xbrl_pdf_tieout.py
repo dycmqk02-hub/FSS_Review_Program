@@ -214,5 +214,5 @@ def add_tieout_sheet(wb, name: str, data: dict) -> None:
 
 def summary(data: dict) -> dict:
     res = [r['result'] for r in data.get('rows', []) if r['pdf'] is not None] + [r['result'] for r in data.get('continuity', [])]
-    return {'area': 'PDF ↔ XBRL 대사', 'total': len(res), 'ok': sum(1 for x in res if x.startswith('일치')), 'rounding': 0,
+    return {'area': '보고서 ↔ XBRL 대사', 'total': len(res), 'ok': sum(1 for x in res if x.startswith('일치')), 'rounding': 0,
             'mismatch': res.count('불일치'), 'other': sum(1 for x in res if not x.startswith('일치') and x != '불일치')}

@@ -116,7 +116,9 @@ class Report:
         elif str(source).lower().endswith('.json'):
             self.pages = json.load(open(source, encoding='utf-8'))
         else:
-            self.pages = extract(source)
+            from .. import doc_sources
+            lp = doc_sources.layout_pages(source)   # DART 원문·XBRL → PDF와 같은 좌표 구조로 가상 조판
+            self.pages = lp if lp is not None else extract(source)
         self.fs_rows = {}        # stmt -> rows
         self.fs_checks = []
         self.cross_checks = []
@@ -824,7 +826,8 @@ class Report:
             text = l['text'].strip()
             self.note_text.setdefault(note_no, []).append((pg, text))
             m = NOTE_HEAD.match(text)
-            if m and note_no <= int(m.group(1)) <= note_no + 3 and not text.endswith('다.') and len(text) < 60:
+            gap = 3 if not self.pages or self.pages[0].get('src') != 'xbrl' else 99
+            if m and note_no <= int(m.group(1)) <= note_no + gap and not text.endswith('다.') and len(text) < 60:
                 close(); note_no, note_title = int(m.group(1)), m.group(2).strip(); sub = subsub = ''; pend_period = None
                 self.note_index.append({'no': note_no, 'title': note_title, 'page': pg})
                 continue
@@ -1415,7 +1418,9 @@ class Report:
             sh = next((r for r in rows if '가중평균' in r['n']), None)
             # 분자: 가중평균주식수 행 바로 위에서 가장 가까운 순이익 행 (우선주배당금 차감 후 금액이 있으면 그것)
             above = rows[:rows.index(sh)] if sh in rows else rows
-            ni = next((r for r in reversed(above) if r is not eps and ('순이익' in r['n'] or '순손실' in r['n'] or '순손익' in r['n'])), None)
+            ni = next((r for r in reversed(above) if r is not eps and '보통주' in r['n'] and re.search(r'이익|손실|손익', r['n'])
+                       and '주당' not in r['n'].replace('주당이익계산', '')), None) or \
+                next((r for r in reversed(above) if r is not eps and ('순이익' in r['n'] or '순손실' in r['n'] or '순손익' in r['n'])), None)
             if not (ni and sh and eps) or rows.index(eps) < rows.index(sh):
                 continue
             nv, sv, ev = self._rowvec(t, ni), self._rowvec(t, sh), self._rowvec(t, eps)
@@ -2150,6 +2155,16 @@ class Report:
                                              대사=f"{'전기' if k <= i_end else '당기'} 블록의 {k + 1}번째 날짜행 → {exp} 표기 기대",
                                              대사금액=None, 차이=None, 결과=res, 비고=f"p.{self.pg(r['page'])}"))
 
+    def _xbrl_soften(self):
+        """XBRL로 다시 짠 주석 표는 택소노미 구조(축·구성요소)대로라 감사보고서 표와 행·열 구성이 다르다.
+        표 재구성에서 생긴 차이일 수 있으므로 주석 풋팅 불일치는 '확인필요'로 둔다(재무제표 본문 풋팅은 그대로)."""
+        if not self.pages or self.pages[0].get('src') != 'xbrl':
+            return
+        for c in self.note_checks:
+            if c['결과'] == '불일치':
+                c['결과'] = '확인필요'
+                c['검증식'] += ' / XBRL 표 재구성 - 감사보고서(PDF·원문) 표로 확인'
+
     def run(self):
         self.errors = []
         self.special = []
@@ -2170,7 +2185,7 @@ class Report:
                  ('주석 표 파싱', self.parse_notes), ('주석 풋팅', self.foot_notes), ('재무제표-주석 대사', self.fs_vs_notes),
                  ('재무제표-주석 합산 대사', self.fs_note_pair_sums),
                  ('주석 변동표-재무상태표 연속성', self.note_rollforward_vs_bs),
-                 ('본문 서술금액', self.narrative), ('특수검증', self.special_checks)]
+                 ('본문 서술금액', self.narrative), ('특수검증', self.special_checks), ('XBRL 표 판정', self._xbrl_soften)]
         for name, fn in steps:
             try:
                 fn()
@@ -2612,6 +2627,8 @@ def add_overview_sheet(wb, docs: list, sheet_name: str = '개요') -> None:
                 pv_disp = pv
                 if it['key'] in NO_CHANGE_FLAG:
                     chg = '기간 경과(정상)'
+                elif 'XBRL에 없음' in str(pv) or 'XBRL에 없음' in str(it['value']):
+                    chg = '비교불가(XBRL)'
                 else:
                     chg = '변동' if str(pv).strip() != str(it['value']).strip() else '동일'
             vals = [it['label'], pv_disp, it['value'], chg]

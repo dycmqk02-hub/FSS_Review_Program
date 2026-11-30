@@ -173,7 +173,12 @@ def _add_audit_overview(wb, result: dict) -> None:
         if not d or not d.get("overview"):
             continue
         prior = d.get("prior") or {}
-        docs.append((lbl, d["overview"], prior.get("overview"), prior.get("file")))
+        kl = {"pdf": "PDF", "dsd": "DART 원문", "xbrl": "XBRL"}
+        ck, pk = kl.get(d.get("source_kind") or "pdf", ""), kl.get(prior.get("source_kind") or "pdf", "")
+        lbl_src = f"{lbl}] [당기 {ck}" + (f" / 전기 {pk}" if prior.get("file") else "")
+        if "DART 원문" in lbl_src or "XBRL" in lbl_src:
+            lbl_src += " - 원문·XBRL의 '페이지'는 원문 안 순서로 매긴 가상 쪽"
+        docs.append((lbl_src, d["overview"], prior.get("overview"), prior.get("file")))
         tie = d.get("xbrl_tieout")
         if tie:
             from .rules import xbrl_pdf_tieout as xt

@@ -49,9 +49,18 @@ def report_period_key(path: str) -> tuple:
     제 41 기 …' 중 기수가 큰 쪽이 그 보고서의 당기. 표지를 못 찾으면 감사보고서 본문의 '제 n (당) 기'."""
     term, end = 0, 0
     try:
-        from pypdf import PdfReader
-        r = PdfReader(path)
-        texts = [(r.pages[i].extract_text() or '') for i in range(min(15, len(r.pages)))]
+        from . import doc_sources as ds
+        kind = ds.detect_kind(path)
+        if kind == 'xbrl':   # XBRL: 일반정보의 기수 + 당기 종료일
+            from .xbrl_render import Renderer
+            r = Renderer(path, ds.xbrl_kind_of(path))
+            return (r.term or 0), int(r.cur_end.replace('-', '')) if r.cur_end else 0
+        if kind == 'dsd':
+            texts = ds.page_texts(ds.layout_pages(path) or [])[:15]
+        else:
+            from pypdf import PdfReader
+            r = PdfReader(path)
+            texts = [(r.pages[i].extract_text() or '') for i in range(min(15, len(r.pages)))]
         cover = next((t for t in texts if '첨부' in t and _COVER_RX.search(t)), None) or \
             next((t for t in texts if len(_COVER_RX.findall(t)) >= 2), None)
         if cover:
@@ -89,11 +98,60 @@ def _prior_review(prior_path: str | None, rep, label: str) -> dict | None:
         fs_cmp = af.compare_prior_fs(rep, prep)
         note_list = pnc.compare_note_lists(rep, prep)
         note_nums = pnc.compare_note_numbers(rep, prep, note_list)
-        return {"file": os.path.basename(prior_path), "overview": build_overview(pdoc.full_text, prep),
+        if 'xbrl' in (_kind(prior_path), _kind(getattr(rep, 'source_path', '') or '')) or \
+                (rep.pages and rep.pages[0].get('src') == 'xbrl'):
+            # XBRL에는 태깅된 주석 표만 있어 주석 목록(신설·삭제) 비교는 의미가 없고, 표 구성도 감사보고서와 다르다
+            note_list = []
+            for r in note_nums:
+                if r['result'].startswith('불일치'):
+                    r['result'] = '확인필요(XBRL 표 재구성 - 감사보고서로 확인)'
+        pov = build_overview(pdoc.full_text, prep)
+        if _kind(prior_path) == 'xbrl':
+            pov = _xbrl_overview(prior_path, pov, [], {})[0]
+        return {"file": os.path.basename(prior_path), "overview": pov, "source_kind": _kind(prior_path),
                 "fs_compare": fs_cmp, "note_list": note_list, "note_compare": note_nums,
                 "summary": pnc.summary(note_list, note_nums, fs_cmp), "footing": prep}
     except Exception as e:  # noqa: BLE001
         return {"file": os.path.basename(prior_path), "overview": None, "fs_compare": [], "error": str(e)}
+
+
+def _kind(path) -> str:
+    from . import doc_sources as ds
+    try:
+        return ds.detect_kind(path)
+    except Exception:  # noqa: BLE001
+        return 'pdf'
+
+
+_XBRL_NA = 'XBRL에 없음(감사보고서 PDF·원문 필요)'
+_OPINION_MAP = {'적정의견': '적정(변형 없음)', '적정': '적정(변형 없음)', '한정의견': '한정의견', '부적정의견': '부적정의견',
+                '의견거절': '의견거절'}
+
+
+def _xbrl_overview(path, overview, checklist, opinion):
+    """XBRL은 감사보고서 본문(의견 문단·KAM·서명부)이 없다. 일반정보(dart-gcd)에 있는 항목만 채우고
+    나머지는 '없음'으로 오인하지 않도록 'XBRL에 없음'으로 표시한다."""
+    from . import doc_sources as ds
+    from .xbrl_render import Renderer
+    try:
+        gi = Renderer(path, ds.xbrl_kind_of(path)).general_info()
+    except Exception:  # noqa: BLE001
+        gi = {}
+    rd = gi.get('report_date') or ''
+    vals = {'entity': gi.get('entity'), 'auditor': gi.get('auditor'),
+            'report_date': rd.replace('-', '.') if rd else None,
+            'opinion': _OPINION_MAP.get((gi.get('opinion') or '').replace(' ', ''), gi.get('opinion'))}
+    for it in overview:
+        k = it['key']
+        if k in vals and vals[k]:
+            it['value'] = vals[k]
+        elif k != 'period':
+            it['value'] = _XBRL_NA
+    opinion = dict(opinion)
+    if vals['opinion']:
+        opinion['opinion_type'] = vals['opinion']
+    checklist = [{**c, 'found': None, 'matched': [_XBRL_NA]} for c in checklist]
+    return overview, checklist, opinion
 
 
 def _single_doc_review(path: str, label: str, pm_threshold, xbrl_source, xbrl_kind,
@@ -129,11 +187,17 @@ def _single_doc_review(path: str, label: str, pm_threshold, xbrl_source, xbrl_ki
     except Exception:  # noqa: BLE001
         legacy_sum = []
 
+    overview = build_overview(doc.full_text, rep)
+    checklist = evaluate_audit_checklist(doc.full_text)
+    opinion = detect_audit_opinion(doc.full_text)
+    if _kind(path) == 'xbrl':
+        overview, checklist, opinion = _xbrl_overview(path, overview, checklist, opinion)
     return {
-        "overview": build_overview(doc.full_text, rep),
+        "source_kind": _kind(path),
+        "overview": overview,
         "prior": _prior_review(prior_path, rep, label),
-        "checklist": evaluate_audit_checklist(doc.full_text),
-        "opinion": detect_audit_opinion(doc.full_text),
+        "checklist": checklist,
+        "opinion": opinion,
         "comparative": check_comparative(doc.full_text),
         "accounting_changes": detect_accounting_changes(doc.pages),
         "sum_check": af.to_sum_check(rep),
