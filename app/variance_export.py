@@ -103,6 +103,7 @@ def export_full_excel(result: dict, path: str) -> None:
         _add_audit_overview(wb, result)
         wb.remove(ws)
         _add_footing_sheets(wb, result)
+        _annotate_table_lists(wb, result)
         _add_variance_sheets(wb, result)
         _add_tail_sheets(wb, result)
         if "개요" in wb.sheetnames:
@@ -132,6 +133,17 @@ def export_full_excel(result: dict, path: str) -> None:
     _add_tail_sheets(wb, result)
     _default_filters(wb)
     wb.save(path)
+
+
+def _annotate_table_lists(wb, result: dict) -> None:
+    """추출표목록에 전기보고서 주석대사 건수를 붙인다(전기 보고서를 넣은 경우)."""
+    from .rules import prior_note_compare as pnc
+    lbls = {"single": "", "consol": "연결_", "separate": "별도_"}
+    for key, d in (result.get("sections") or {}).items():
+        prior = (d or {}).get("prior") or {}
+        if prior.get("note_list") is not None and key in lbls:
+            pre = lbls[key] if f"{lbls[key]}추출표목록" in wb.sheetnames else ""
+            pnc.annotate_table_list(wb, pre, prior.get("note_compare") or [])
 
 
 def _default_filters(wb, skip=("개요", "요약")) -> None:

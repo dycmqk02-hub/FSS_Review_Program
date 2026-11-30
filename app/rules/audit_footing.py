@@ -80,6 +80,7 @@ BS_GROUP_HEADERS = {'유동자산', '비유동자산', '유동부채', '비유�
 ROMAN = re.compile(r'^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|[\u2160-\u216B])\.\s*')   # ASCII(I, II…)와 유니코드 로마숫자(Ⅰ, Ⅱ…) 모두
 NOTE_HEAD = re.compile(r'^(\d{1,2})\.\s*([가-힣A-Za-z(].*)$')
 SUB_HEAD = re.compile(r'^\((\d{1,2})\)\s*(.*)$')
+PERIOD_LINE = re.compile(r'^[<(\[]\s*(당\s*기\s*말?|전\s*기\s*말?|당\s*기\s*초|전\s*기\s*초)\s*[>)\]]')
 SUBSUB_HEAD = re.compile(r'^(?:(\d{1,2})\)|[①-⑳]|[가-하]\.)\s*(.*)$')
 MARK = re.compile(r'\(\*\d*\)|\(\*\)|\*\d+')
 
@@ -809,6 +810,7 @@ class Report:
         sub, subsub = '', ''
         tables = []
         cur = None
+        pend_period = None
 
         def close():
             nonlocal cur
@@ -823,21 +825,34 @@ class Report:
             self.note_text.setdefault(note_no, []).append((pg, text))
             m = NOTE_HEAD.match(text)
             if m and note_no <= int(m.group(1)) <= note_no + 3 and not text.endswith('다.') and len(text) < 60:
-                close(); note_no, note_title = int(m.group(1)), m.group(2).strip(); sub = subsub = ''
+                close(); note_no, note_title = int(m.group(1)), m.group(2).strip(); sub = subsub = ''; pend_period = None
                 self.note_index.append({'no': note_no, 'title': note_title, 'page': pg})
                 continue
             m = SUB_HEAD.match(text)
             if m and not text.startswith('(*'):
-                close(); sub = text[:60]; subsub = ''; continue
+                close(); sub = text[:60]; subsub = ''; pend_period = None; continue
             m = SUBSUB_HEAD.match(text)
-            if m and len(text) < 40:
+            # 표 안의 줄바꿈된 각주 꼬리('(주' + 다음 줄 '2)')는 소제목이 아님 → 표를 닫지 않는다
+            if m and len(text) < 40 and not (cur is not None and not m.group(2).strip()) \
+                    and not re.search(r'\d{1,3}(,\d{3})+', text):   # '가.현금배당 374,044,720' 처럼 금액이 있으면 표의 행
                 close(); subsub = text; continue
+            pm = PERIOD_LINE.match(text)
+            if pm and '(단위' not in text and len(text) <= 12:
+                # '(당기말)' 처럼 기간만 적힌 줄: 다음 표의 기간으로 기억 (단위 줄과 따로 있는 서식)
+                pend_period = '전기' if '전' in pm.group(1) else '당기'
+                if cur is not None and not any(r['nums'] for r in cur['rows']):
+                    cur['uperiod'] = pend_period; pend_period = None
+                    continue
+                # 이미 금액이 있는 표 안이면 기존처럼 기간 구분 행으로 둔다(한 표 안에 당기·전기를 나눠 적은 서식)
             if '(단위' in text:
                 close()
                 unit = re.search(r'단위\s*[:：]?\s*([가-힣%]+)', text)
+                pm = PERIOD_LINE.match(text)
+                up = ('전기' if '전' in pm.group(1) else '당기') if pm else pend_period
+                pend_period = None
                 cur = dict(note=note_no, note_title=note_title, sub=sub, subsub=subsub,
                            title=(sub + (' / ' + subsub if subsub else '')).strip(),
-                           unit=unit.group(1) if unit else '', page=pg, rows=[], header=[])
+                           unit=unit.group(1) if unit else '', page=pg, rows=[], header=[], uperiod=up)
                 rest = [tk for tk in l['toks'] if '단위' not in tk['t'] and not tk['t'].endswith(')') and tk['t'] not in ('천원', '원', '백만원', '주')]
                 if len(rest) >= 2:
                     cur['header'].append(rest)
@@ -857,11 +872,17 @@ class Report:
                     if pv is not None:
                         pcts.append((pv / 100.0, tk['x1']))
                     continue
+                if v is not None and k > 0 and re.fullmatch(r'\d', tk['t']) and re.sub(r'[()]', '', toks[k - 1]['t']) in ('수준', 'Level', 'level'):
+                    v = None   # 머리글 '수준 1 / 수준 2 / 수준 3'의 숫자는 금액이 아님
+                    label.append(tk['t']) if not nums else None
+                    continue
                 if v is not None and not (k == 0 and tk['x0'] < 110 and tk['t'] not in ('-',)) and not (not nums and tk['x0'] < 110):
                     nums.append((v, tk['x1'], tk['t']))
                 elif not nums:
                     label.append(tk['t'])
             row = dict(page=pg, label=' '.join(label), n=norm(' '.join(label)), nums=nums, pct=pct, pcts=pcts, toks=toks)
+            if nums:
+                pend_period = None
             if not nums and not any(x['nums'] for x in cur['rows']):
                 cur['header'].append(toks)
             cur['rows'].append(row)
@@ -881,11 +902,18 @@ class Report:
 
     def _colnames(self, t):
         names = [''] * len(t['cols'])
+        cols = t['cols']
+        gap = min((b - a for a, b in zip(cols, cols[1:])), default=80)
         for hl in t['header']:
-            for tk in self._merge_tot(hl):
-                if parse_num(tk['t']) is not None:
+            mt = self._merge_tot(hl)
+            for i, tk in enumerate(mt):
+                if parse_num(tk['t']) is not None and not (re.fullmatch(r'\d', tk['t']) and i and mt[i - 1]['t'] in ('수준', 'Level', 'level')):
                     continue
-                cand = [j for j, cx in enumerate(t['cols']) if cx >= tk['x1'] - 12]
+                cand = [j for j, cx in enumerate(cols) if cx >= tk['x1'] - 12]
+                # 첫 금액열보다 한 열 폭 이상 왼쪽에 있는 머리글(회사명·소재지·영업활동 등 설명 열)은 금액열 이름이 아님
+                if cand and cand[0] == 0 and tk['x1'] < cols[0] - max(gap, 40) * 1.1 \
+                        and not re.fullmatch(r'[당전]기(말|초)?', tk['t']):   # 기간 묶음 머리글(당기말)은 비율 열 위에 걸쳐도 유지
+                    continue
                 if cand and tk['x0'] > 90:
                     j = cand[0]
                     names[j] = (names[j] + ' ' + tk['t']).strip()
@@ -1101,9 +1129,11 @@ class Report:
                 continue
             self._foot_vertical(t)
             self._foot_horizontal(t)
+            self._foot_fv_levels(t)
             self._dup_label(t)
             self._continuity_columns(t)
             self._formula_table(t)
+            self._foot_implied(t)
         self._continuity_split_tables()
         self._tax_reconciliation()
         self._eps_check()
@@ -1121,7 +1151,7 @@ class Report:
         if jc is None or jp is None:
             return
         beg = next((r for r in t['rows'] if r['nums'] and r['n'].startswith('기초')), None)
-        if beg is None:
+        if beg is None or '및' in beg['n']:   # '기초 및 무상할당'처럼 기초에 다른 금액이 합쳐진 행은 제외
             return
         idx = t['rows'].index(beg)
         end = next((r for r in t['rows'][idx + 1:] if r['nums'] and r['n'].startswith('기말')), None)
@@ -1141,7 +1171,7 @@ class Report:
                 return '당기'
             if k in ('전기', '전기말'):
                 return '전기'
-        return None
+        return t.get('uperiod')   # 단위 줄/앞 줄의 '(당기말)' · '(전기)' 표시
 
     def _continuity_split_tables(self):
         """'1) 당기' / '2) 전기'로 나뉜 변동표: 당기표 기초 = 전기표 기말 (세로형은 열별, 가로형은 행 라벨별)."""
@@ -1159,9 +1189,16 @@ class Report:
                 if end is None:
                     continue
                 b, e = self._rowvec(cur, beg), self._rowvec(pri, end)
+                cn, pn = cur['colnames'], pri['colnames']
                 for j, v in b.items():
-                    nm = cur['colnames'][j] if j < len(cur['colnames']) else ''
-                    jp = pri['colnames'].index(nm) if nm and nm in pri['colnames'] else (j if len(pri['cols']) == len(cur['cols']) else None)
+                    nm = cn[j] if j < len(cn) else ''
+                    # 같은 열 이름이 여러 번(유동 복구충당부채 / 비유동 복구충당부채) 나오면 같은 순번끼리 맞춘다
+                    occ = cn[:j].count(nm)
+                    pidx = [k for k, x in enumerate(pn) if x == nm]
+                    if nm and pidx:
+                        jp = pidx[occ] if occ < len(pidx) else None
+                    else:
+                        jp = j if len(pri['cols']) == len(cur['cols']) else None
                     if jp is None or jp not in e:
                         continue
                     self._add_note(cur, '전기말→당기초', beg['label'], nm or f'열{j + 1}', v, e[jp], 0,
@@ -1171,14 +1208,31 @@ class Report:
             je = self._col_idx(pri, '기말', '기말잔액', '기말금액', '기말장부금액')
             if jb is None or je is None:
                 continue
-            pmap = {r['n']: self._rowvec(pri, r) for r in pri['rows'] if r['nums'] and r['n']}
+            # 같은 행 이름이 여러 번(자산 '소계' / 부채 '소계', 회사별 '미지급금') 나오면 같은 순번끼리 맞춘다
+            pmap, seen = {}, {}
+            for r in pri['rows']:
+                if r['nums'] and r['n']:
+                    k = (r['n'], seen.get(r['n'], 0)); seen[r['n']] = k[1] + 1
+                    pmap[k] = self._rowvec(pri, r)
+            seen, made = {}, []
             for r in cur['rows']:
-                if not r['nums'] or not r['n'] or r['n'] not in pmap:
+                if not r['nums'] or not r['n']:
+                    continue
+                k = (r['n'], seen.get(r['n'], 0)); seen[r['n']] = k[1] + 1
+                if k not in pmap:
                     continue
                 b = self._rowvec(cur, r)
-                if jb in b and je in pmap[r['n']]:
-                    self._add_note(cur, '전기말→당기초', r['label'], '기초 vs 전기 기말', b[jb], pmap[r['n']][je], 0,
+                if jb in b and je in pmap[k]:
+                    self._add_note(cur, '전기말→당기초', r['label'], '기초 vs 전기 기말', b[jb], pmap[k][je], 0,
                                    f"당기표 기초 = 전기표 기말 (p.{self.pg(pri['page'])})")
+                    made.append((self.note_checks[-1], self.is_total(r['n'])))
+            # 합계 행은 이어지는데 개별 행만 다르면 합병·재분류·명칭변경 가능성 → 불일치 대신 확인필요
+            tots = [c for c, tot in made if tot]
+            if tots and all(c['결과'] in OK_SET or c['결과'] == '단수차이' for c in tots):
+                for c, tot in made:
+                    if not tot and c['결과'] == '불일치':
+                        c['결과'] = '확인필요'
+                        c['검증식'] += ' / 합계는 이어짐 → 합병·재분류·명칭변경 여부 확인'
 
     # ---------------------------------------------------- 산식표 (곱셈/나눗셈)
     _DATE_RX = re.compile(r'(\d{4})\s*(?:[-./]|년)\s*(\d{1,2})\s*(?:[-./]|월)\s*(\d{1,2})\s*일?')
@@ -1513,7 +1567,225 @@ class Report:
                 self._add_note(t, '롤포워드(세로)', last['label'], t['colnames'][j] or f'열{j + 1}', val, calc, len(body),
                                f"{last['n']}(마지막 행) = 기초 + Σ변동({len(body) - 1}행)")
 
-    TOT_HDR = {'합계', '총계', '장부금액', '기말', '순장부금액', '기말장부금액', '계', '소계', '기말잔액', '장부가액'}
+    # ---------------------------------------------------- 합계 라벨이 없는 표의 산식 (순손익·총보상원가·순현금유입 등)
+    _NUMBERED = re.compile(r'^(\d{1,2})\.')
+
+    def _foot_implied(self, t):
+        self._formula_bs_cols(t)
+        self._formula_ratio_rows(t)
+        if any(c['표ID'] == t['id'] for c in self.note_checks):
+            return
+        if self._foot_appropriation(t):
+            return
+        rows = [r for r in t['rows'] if r['nums']]
+        if len(rows) < 3 or any(ROMAN.match(r['label']) for r in rows):
+            return
+        last, body = rows[-1], rows[:-1]
+        ln = re.sub(r'^\d{1,2}\.', '', last['n'])
+        if self.is_total(ln) or any(self.is_total(r['n']) for r in body):
+            return   # 합계 라벨 표는 세로합계 로직이 이미 판단함
+        m = self._NUMBERED.match(last['n'])
+        cands = []
+        if m and self._NUMBERED.match(body[0]['n']) and body[0]['n'].startswith('1.'):
+            # 번호 항목(1. 2. 3. …) 중 마지막 번호가 결과: 번호 항목 금액 합(금액 없는 번호 항목은 하위 행 합)
+            use, parent_has = [], None
+            allr = t['rows'][t['rows'].index(body[0]):t['rows'].index(last)]
+            for r in allr:
+                if self._NUMBERED.match(r['n']):
+                    parent_has = bool(r['nums'])
+                    if r['nums']:
+                        use.append(r)
+                elif parent_has is False and r['nums']:
+                    use.append(r)
+            cands = [('Σ번호 항목', use)]
+            kw = True
+        else:
+            kw = bool(re.match(r'^(순|총)', ln)) or any(re.match(r'^(가산|차감|\(?[+-]\)?)', r['n']) for r in body)
+            cands = [('Σ위 항목', body)]
+            if re.match(r'^순', ln):
+                cands.append(('첫 항목 - 나머지', 'diff'))
+        vec = self._rowvec(t, last)
+        res = []
+        for j, val in vec.items():
+            best = None
+            for nm, rs in cands:
+                if rs == 'diff':
+                    vs = [self._rowvec(t, r).get(j) for r in body]
+                    if vs[0] is None:
+                        continue
+                    calc = vs[0] - sum(abs(x) for x in vs[1:] if x is not None)
+                    cnt = len(body)
+                else:
+                    calc, cnt = self._sum_rows(t, rs, j)
+                    if not cnt:
+                        continue
+                if best is None or abs(val - calc) < abs(val - best[1]):
+                    best = (nm, calc, cnt)
+            if best:
+                res.append((j, val) + best)
+        if not res:
+            return
+        oks = [status(v - c, n, t['unit'] == '원') in ('일치', '단수차이') for _, v, _, c, n in res]
+        exact = all(oks)
+        if not exact and not (kw and any(oks)):
+            return   # 금액이 한 열도 맞지 않으면 합계 구조로 단정할 수 없음(법인세 조정표·원가명세 등 오탐 방지)
+        if not kw and sum(1 for r in body if any(abs(x) > 0 for x in self._rowvec(t, r).values())) < 2:
+            return
+        for j, val, nm, calc, cnt in res:
+            # 다른 열이 맞아 합계 구조가 확인된 표에서 한 열만 다르면 실제 불일치로 본다
+            self._add_note(t, '세로합계(산식)', last['label'], t['colnames'][j] or f'열{j + 1}', val, calc, cnt,
+                           f"{last['label']} = {nm}({cnt}행)" + ('' if kw else ' - 합계 라벨 없음, 금액 일치로 합계행 판단'))
+
+    def _foot_appropriation(self, t):
+        """이익잉여금처분계산서 / 결손금처리계산서 (로마숫자 구조):
+           I(첫 로마 항목) = Σ하위 번호 항목, 중간 로마 항목 = Σ하위 번호 항목, 마지막 로마 항목 = I ± 중간 항목."""
+        if not re.search(r'처분계산서|처리계산서', (t['title'] or '') + t['note_title']) and \
+                not any(re.search(r'미처분|미처리', r['n']) for r in t['rows']):
+            return False
+        rows = t['rows']
+        if not any(ROMAN.match(r['label']) for r in rows):
+            return False
+        half = len(t['cols']) / 2.0
+
+        def pv(r, total):
+            """행의 기간별 금액 {0: 당기, 1: 전기}. 로마 항목은 오른쪽(합계)열, 하위 항목은 아무 열."""
+            out = {}
+            for val, x, _ in r['nums']:
+                j = self._col_of(t, x)
+                if j is None:
+                    continue
+                per = 0 if j < half else 1
+                if total or per not in out:
+                    out[per] = val
+            return out
+        groups = []          # [(roman_row, [child rows])]
+        parent_has = None
+        for r in rows:
+            if ROMAN.match(r['label']):
+                groups.append((r, [])); parent_has = None; continue
+            if not groups:
+                continue
+            if self._NUMBERED.match(r['n']):
+                parent_has = bool(r['nums'])
+                if r['nums']:
+                    groups[-1][1].append(r)
+            elif r['nums'] and parent_has is False:
+                groups[-1][1].append(r)
+        if len(groups) < 2:
+            return False
+        for per, pname in ((0, '당기'), (1, '전기')):
+            for g, kids in groups[:-1]:
+                gv = pv(g, True).get(per)
+                vals = [pv(k, False).get(per) for k in kids]
+                if gv is None or not vals or None in vals:
+                    continue   # 하위 항목 금액이 줄바꿈 등으로 빠진 기간은 판단하지 않음
+                calc = sum(vals)
+                if abs(abs(gv) - sum(abs(v) for v in vals)) < abs(gv - calc):
+                    calc = sum(abs(v) for v in vals) * (1 if gv >= 0 else -1)
+                self._add_note(t, '세로합계(산식)', g['label'], pname, gv, calc, len(vals),
+                               f"{ROMAN.sub('', g['label'])} = Σ하위 항목({len(vals)}행)")
+            if len(groups) < 3:
+                continue   # 마지막(차기이월) 항목까지 읽지 못한 표
+            last = groups[-1][0]
+            lv = pv(last, True).get(per)
+            first = pv(groups[0][0], True).get(per)
+            if lv is None or first is None:
+                continue
+            calc, desc = first, [ROMAN.sub('', groups[0][0]['label'])]
+            for g, _ in groups[1:-1]:
+                v = pv(g, True).get(per) or 0
+                if re.search(r'처분액|처리액', g['n']):
+                    calc -= abs(v); desc.append('- ' + ROMAN.sub('', g['label']))
+                else:
+                    calc += abs(v); desc.append('+ ' + ROMAN.sub('', g['label']))
+            self._add_note(t, '세로합계(산식)', last['label'], pname, lv, calc, len(groups),
+                           f"{ROMAN.sub('', last['label'])} = " + ' '.join(desc))
+        return True
+
+    def _formula_bs_cols(self, t):
+        """요약 재무정보 표: 자본(순자산) 열 = 자산 열 - 부채 열."""
+        if not re.search(r'종속|관계|공동|요약|재무정보|피투자', t['note_title'] + (t['title'] or '')):
+            return
+        names = [(n or '').replace(' ', '') for n in t['colnames']]
+        ja = next((j for j, n in enumerate(names) if re.fullmatch(r'(자산|자산총계|자산합계)', n)), None)
+        jl = next((j for j, n in enumerate(names) if re.fullmatch(r'(부채|부채총계|부채합계)', n)), None)
+        je = next((j for j, n in enumerate(names) if re.fullmatch(r'(자본|순자산|자본총계|자본합계)', n)), None)
+        if None in (ja, jl, je):
+            return
+        for r in t['rows']:
+            v = self._rowvec(t, r)
+            if ja in v and jl in v and je in v:
+                self._add_note(t, '산식(차감)', r['label'], t['colnames'][je], v[je], v[ja] - v[jl], 2,
+                               f"{t['colnames'][je]} = {t['colnames'][ja]} - {t['colnames'][jl]}")
+
+    def _formula_ratio_rows(self, t):
+        """자본위험관리 표: 부채비율 = 부채총계 ÷ 자본총계, 순차입금(순부채)비율 = 순차입금 ÷ 자본총계 (표시 소수자리 반올림 허용)."""
+        rows = t['rows']
+        find = lambda rx: next((r for r in rows if r['nums'] and re.fullmatch(rx, r['n'])), None)
+        eq = find(r'(자본|자기자본)(총계|합계)?')
+        for r in rows:
+            if not r['pcts'] or '비율' not in r['n']:
+                continue
+            # 회사마다 '부채비율'을 순부채 기준으로 쓰기도 함 → 후보 중 맞는 분자를 찾는다
+            nets = [x for x in (find(r'순(차입금|부채)(총계|합계)?'),) if x]
+            if r['n'].startswith('부채비율'):
+                nums_ = [x for x in (find(r'부채(총계|합계)?'),) if x] + nets
+            elif re.match(r'순(차입금|부채)', r['n']):
+                nums_ = nets
+            else:
+                continue
+            if not nums_ or eq is None:
+                continue
+            ev = self._rowvec(t, eq)
+            ptoks = [tk['t'] for tk in r['toks'] if tk['t'].endswith('%')]
+            for k, (pv, x) in enumerate(r['pcts']):
+                j = self._col_of(t, x)
+                if j is None or j not in ev or not ev[j]:
+                    continue
+                txt = ptoks[k] if k < len(ptoks) else ''
+                dec = len(txt.rstrip('%').split('.')[1]) if '.' in txt else 0
+                tol = 0.5 * 10 ** -(dec + 2) + 1e-9
+                cands = [(n_, self._rowvec(t, n_)[j] / ev[j]) for n_ in nums_ if j in self._rowvec(t, n_)]
+                if not cands:
+                    continue
+                num, calc = min(cands, key=lambda c: abs(pv - c[1]))
+                nv = self._rowvec(t, num)
+                d = pv - calc
+                res = '일치' if abs(d) <= tol else '확인필요'
+                self.note_checks.append(dict(주석=t['note'], 주석명=t['note_title'], 표=t['title'], 표ID=t['id'], 페이지=t['page'],
+                                             단위='%', 유형='산식(나눗셈)', 행=r['label'], 열=t['colnames'][j] or f'열{j + 1}',
+                                             검증식=f"{r['label']} = {num['label']} {nv[j]:,.0f} ÷ {eq['label']} {ev[j]:,.0f} = {calc * 100:.4f}% (표시 {txt})",
+                                             보고금액=round(pv * 100, 4), 계산금액=round(calc * 100, 4), 차이=round(d * 100, 4), 결과=res))
+
+    TOT_HDR = {'합계', '총계', '장부금액', '기말', '순장부금액', '기말장부금액', '계', '소계', '기말잔액', '장부가액', '차감후'}
+
+    def _foot_fv_levels(self, t):
+        """공정가치 서열 표: '공정가치(또는 합계)' 열 = 수준1 + 수준2 + 수준3 (합계 열이 수준 열보다 앞에 있는 서식 포함)."""
+        names = [(n or '').replace(' ', '') for n in t['colnames']]
+        lvn = {j: int(re.search(r'(수준|Level)([123])$', n).group(2)) for j, n in enumerate(names) if re.search(r'(수준|Level)[123]$', n)}
+        lv = sorted(lvn)
+        # 수준 열이 수준1부터 이어져 있어야 함(열 이름 인식이 어긋난 표 제외)
+        if len(lv) < 2 or 1 not in lvn.values() or lv != list(range(lv[0], lv[-1] + 1)):
+            return False
+        # 합계 열 = 수준 열 묶음 바로 앞 또는 바로 뒤의 공정가치/합계 열 (장부금액 쪽 '합계' 열과 구분)
+        tot = [j for j in (lv[0] - 1, lv[-1] + 1) if 0 <= j < len(names)
+               and re.fullmatch(r'(공정가치|공정가치합계|합계|총계|계|소계)', names[j])]
+        if not tot:
+            return False
+        tc = tot[-1] if tot[-1] == lv[-1] + 1 else tot[0]
+        done = {(c['행'], c['열']) for c in self.note_checks if c['표ID'] == t['id'] and c['유형'] == '가로합계'}
+        added = 0
+        for r in t['rows']:
+            if not r['nums']:
+                continue
+            v = self._rowvec(t, r)
+            if tc not in v or not any(j in v for j in lv) or (r['label'], t['colnames'][tc]) in done:
+                continue   # 일반 가로합계에서 이미 같은 합계 칸을 검증한 행은 중복하지 않음
+            calc = sum(v.get(j, 0) for j in lv)
+            self._add_note(t, '가로합계', r['label'], t['colnames'][tc], v[tc], calc, len(lv),
+                           f"{t['colnames'][tc]} = " + ' + '.join(t['colnames'][j] for j in lv))
+            added += 1
+        return added > 0   # 한 행도 검증하지 못했으면 일반 가로합계 로직에 맡김
 
     def _foot_horizontal(self, t):
         if not t['header']:
@@ -1751,7 +2023,50 @@ class Report:
                         return f"주석{t['note']} '{r['label']}' {v:,.0f}{t['unit']} (p.{self.pg(r['page'])})"
         return None
 
+    def fv_levels(self, t):
+        """공정가치 서열 표이면 {행이름: {'levels': {1,2,…}, 'label', 'amt'}} 반환, 아니면 None."""
+        names = [(n or '').replace(' ', '') for n in t['colnames']]
+        lv = {j: int(m.group(2)) for j, n in enumerate(names) for m in [re.search(r'(수준|Level)([123])$', n)] if m}
+        if len(lv) < 2:
+            return None
+        out = {}
+        for r in t['rows']:
+            if not r['nums'] or not r['n'] or self.is_total(r['n']):
+                continue
+            v = self._rowvec(t, r)
+            levels = {lv[j] for j in lv if abs(v.get(j, 0)) > 0}
+            if levels:
+                out.setdefault(r['n'], {'levels': levels, 'label': r['label'], 'amt': sum(abs(v.get(j, 0)) for j in lv)})
+        return out
+
+    def _fv_level_change(self):
+        """공정가치 서열: 같은 항목의 전기말 수준 → 당기말 수준이 바뀌었는지 (수준 간 이동은 주석 공시 확인 대상)."""
+        tabs = [t for t in self.note_tables if self.fv_levels(t) is not None]
+        for cur in tabs:
+            if self.period_tag(cur) != '당기':
+                continue
+            pri = next((t for t in tabs if t['note'] == cur['note'] and self.period_tag(t) == '전기'
+                        and t.get('sub') == cur.get('sub') and t['id'] > cur['id']), None)
+            if pri is None:
+                continue
+            a, b = self.fv_levels(pri), self.fv_levels(cur)
+            txt = ' '.join(x for _, x in self.note_text.get(cur['note'], []))
+            moved_note = re.search(r'수준\s*간[의\s]*이동|수준\s*\d\s*(으로|에서)', txt)
+            for k, cv in b.items():
+                if k not in a:
+                    continue
+                pl, cl = a[k]['levels'], cv['levels']
+                fmt = lambda x: ','.join(f'수준{i}' for i in sorted(x))
+                same = pl == cl
+                self.special.append(dict(검증항목=f"공정가치 수준 변동 - {cv['label']}", 기준=f"전기말 {fmt(pl)}", 기준금액=a[k]['amt'],
+                                         대사=f"당기말 {fmt(cl)}", 대사금액=cv['amt'], 차이=None,
+                                         결과='일치' if same else '확인필요',
+                                         비고=f"주석{cur['note']} p.{self.pg(cur['page'])}" + ('' if same else
+                                              ' - 수준 이동: 수준 간 이동 공시(이동 금액·사유) 확인' + (' (주석에 수준 간 이동 정책 서술 있음)' if moved_note else ''))))
+
     def special_checks(self):
+        self._fv_level_change()
+
         def add(item, a_desc, a, b_desc, b, note=''):
             diff = (a or 0) - (b or 0)
             self.special.append(dict(검증항목=item, 기준=a_desc, 기준금액=a, 대사=b_desc, 대사금액=b, 차이=diff,

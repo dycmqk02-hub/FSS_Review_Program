@@ -88,6 +88,16 @@ def _cells(rep, want: str) -> dict:
             colp.append(p_)
             n2 = re.sub(r'^(구분|과목|항목|내역|계정)', '', PERIOD_WORDS.sub('', n))
             colk.append(n2 or '금액')
+        # 2단 머리글(판매비와관리비|제조원가|합계 → 각각 당기|전기)에서 묶음 이름을 못 읽어 열 이름이 기간어뿐인 열은
+        # 같은 기간 안의 순번을 붙여 구분 (다른 묶음의 '당기' 열과 잘못 짝지어지는 것 방지)
+        bare = [(nm or '').replace(' ', '') in ('당기', '전기') for nm in t['colnames']]
+        if any(bare) and any(k != '금액' for k in colk):
+            for p_ in ('당기', '전기'):
+                idx = [j for j, x in enumerate(colp) if x == p_]
+                if len(idx) >= 2:
+                    for o, j in enumerate(idx):
+                        if colk[j] == '금액' and bare[j]:
+                            colk[j] = f'금액#{o + 1}'
         row_period, section, seen = None, '', {}
         prev = None
         for r in t['rows']:
@@ -105,6 +115,12 @@ def _cells(rep, want: str) -> dict:
                 continue
             prev = r
             vec = rep._rowvec(t, r)
+            # 이자율·지분율처럼 소수점이 있는 숫자(8.00, 5.16)는 금액이 아니므로 대사하지 않음
+            for v_, x_, txt_ in r['nums']:
+                if '.' in txt_ and t['unit'] in ('천원', '원', '백만원'):
+                    j_ = rep._col_of(t, x_)
+                    if j_ is not None:
+                        vec.pop(j_, None)
             for j, v in vec.items():
                 per = colp[j] if j < len(colp) and colp[j] else (row_period or ttag)
                 if per != want:
@@ -113,7 +129,7 @@ def _cells(rep, want: str) -> dict:
                 occ = seen.get(base, 0); seen[base] = occ + 1
                 out[base + (occ,)] = (v * scale, {'note': t['note'], 'note_title': t['note_title'], 'table': t['title'],
                                                   'row': r['label'], 'col': t['colnames'][j] if j < len(t['colnames']) else '',
-                                                  'page': rep.pg(r['page']), 'unit': t['unit'], 'raw': v})
+                                                  'page': rep.pg(r['page']), 'unit': t['unit'], 'raw': v, 'tid': t['id']})
     return out
 
 
@@ -235,6 +251,7 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
             pairs[cks[0]] = pl[lk][0]
     out, used = [], set()
     for k, (cv, ci) in c_cells.items():
+        n_before = len(out)
         pk = pairs.get(k)
         pv = p_cells.get(pk) if pk else None
         # 당기보고서 기준 (사용자 기준):
@@ -249,6 +266,7 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
                 continue
             out.append({'note': ci['note'], 'note_title': ci['note_title'], 'table': ci['table'], 'row': ci['row'],
                         'col': ci['col'], 'unit': ci['unit'], 'cur_prior': ci['raw'], 'prior_cur': 0 if pv is not None else None,
+                        'cur_tid': ci.get('tid'),
                         'cur_page': ci['page'], 'prior_page': pv[1].get('page') if pv else None,
                         'prior_note': pv[1].get('note') if pv else None, 'prior_row': pv[1].get('row') if pv else None,
                         'prior_note_title': pv[1].get('note_title') if pv else None,
@@ -262,17 +280,21 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
             tol = 1000 if ci['unit'] == '천원' or pinfo.get('unit') == '천원' else 1
             d = abs(cv - pval)
             res = '일치' if d == 0 else ('단수차이' if d <= tol else '불일치(재작성·재분류 확인)')
+            if res.startswith('불일치') and ci['unit'] != pinfo.get('unit') and abs(ci['raw'] - pinfo.get('raw', 0)) < 0.5:
+                res = f"확인필요(숫자는 같고 단위 표기만 다름: 당기보고서 {ci['unit']} / 전기보고서 {pinfo.get('unit')})"
+            elif res.startswith('불일치') and abs(abs(cv) - abs(pval)) <= tol and cv * pval < 0:
+                res = '확인필요(금액은 같고 부호 표시만 다름)'
         out.append({'note': ci['note'], 'note_title': ci['note_title'], 'table': ci['table'], 'row': ci['row'],
-                    'col': ci['col'], 'unit': ci['unit'], 'cur_prior': ci['raw'],
+                    'col': ci['col'], 'unit': ci['unit'], 'cur_prior': ci['raw'], 'cur_tid': ci.get('tid'),
                     'prior_cur': pinfo.get('raw') if pv else None, 'cur_page': ci['page'],
                     'prior_page': pinfo.get('page') if pv else None,
                     'prior_note': pinfo.get('note') if pv else None, 'prior_row': pinfo.get('row') if pv else None,
                     'prior_note_title': pinfo.get('note_title') if pv else None,
-                    'result': res})
+                    'result': res, '_k': k, '_v': cv, '_pv': pval})
     for k, (pv, pi) in p_cells.items():
         # 전기보고서에만 있는 칸: 당기보고서 기준 대사 대상이 아니므로 결과에서는 뺀다(아래 후처리에서 짝 찾기용으로만 사용)
         if k not in used and abs(pv) >= 0.5:
-            out.append({'note': None, 'note_title': pi['note_title'], 'table': pi['table'], 'row': pi['row'], 'col': pi['col'],
+            out.append({'_k': k, '_pv': pv, 'note': None, 'note_title': pi['note_title'], 'table': pi['table'], 'row': pi['row'], 'col': pi['col'],
                         'unit': pi['unit'], 'cur_prior': None, 'prior_cur': pi['raw'], 'cur_page': None,
                         'prior_page': pi['page'], 'prior_note': pi['note'],
                         'result': '당기보고서에 없음(삭제·통합·표 형식 변경 확인)'})
@@ -298,10 +320,155 @@ def compare_note_numbers(cur, prior, note_pairs: list) -> list:
             for x in list(unpaired_prior.values()):
                 if x['row'] == r['row'] and x['col'] == r['col'] and x['prior_cur'] == r['cur_prior']:
                     out.remove(x); unpaired_prior.pop(id(x)); break
+    _note_reclass(out)
     out = [r for r in out if r['cur_prior'] is not None]   # 당기보고서 기준 - 전기보고서에만 있는 칸은 결과에서 제외
+    for r in out:
+        for x in ('_k', '_v', '_pv'):
+            r.pop(x, None)
+    out += _fv_level_compare(cur, prior, rename)
     order = {'불일치(재작성·재분류 확인)': 0, '단수차이': 1}
     out.sort(key=lambda r: (order.get(r['result'], 3 if r['result'] == '일치' else 2), r['note'] or 999))
     return out
+
+
+def _note_reclass(out: list) -> None:
+    """주석 전기대사 불일치 중, 차이가 같은 표·같은 열에서 한쪽 보고서에만 있는 행 금액(1~2개)과 같으면 재분류로 판정.
+    예) 전기보고서 '브랜드' 행이 당기보고서에서 '기타무형자산'에 합쳐짐 → 기타무형자산 차이 = 브랜드 금액."""
+    from itertools import combinations
+    grp = lambda k: (k[0], k[1], k[4])
+    pool = {}
+    for r in out:
+        k = r.get('_k')
+        if not k:
+            continue
+        if r['cur_prior'] is None and r.get('_pv'):
+            pool.setdefault(grp(k), []).append((r, 1, r['_pv']))
+        elif r['result'].startswith('전기보고서에 없음') and r.get('_v'):
+            pool.setdefault(grp(k), []).append((r, -1, r['_v']))
+    # 같은 행 안에서 열끼리 금액이 맞바뀐 경우(전기보고서 '기타채무' ↔ 당기보고서 '차입금'): 열 간 재분류
+    rows_ = {}
+    for r in out:
+        k = r.get('_k')
+        if k and r['result'].startswith('불일치') and r.get('_pv') is not None:
+            rows_.setdefault((k[0], k[1], k[2], k[3], k[5]), []).append(r)
+    for lst in rows_.values():
+        for a in lst:
+            if not a['result'].startswith('불일치'):
+                continue
+            b = next((x for x in lst if x is not a and x['result'].startswith('불일치')
+                      and abs(x['_v'] - a['_pv']) < 0.5 and abs(a['_v'] - x['_pv']) < 0.5), None)
+            if b:
+                a['result'] = f"재분류(열 이동: 전기보고서 '{b['col']}' 금액이 당기보고서 '{a['col']}'에 표시 - 분류 변경 확인)"
+                b['result'] = f"재분류(열 이동: 전기보고서 '{a['col']}' 금액이 당기보고서 '{b['col']}'에 표시 - 분류 변경 확인)"
+    # 같은 표·같은 열에서 두 행의 차이가 크기는 같고 부호가 반대(합계는 그대로) → 행 간 재분류 (예: PCB ↔ 기타)
+    cols_ = {}
+    for r in out:
+        k = r.get('_k')
+        if k and r['result'].startswith('불일치') and r.get('_pv') is not None:
+            cols_.setdefault(grp(k), []).append(r)
+    for lst in cols_.values():
+        for a in lst:
+            if not a['result'].startswith('불일치'):
+                continue
+            da = a['_v'] - a['_pv']
+            tol = 1000 if a['unit'] == '천원' else (1e6 if a['unit'] == '백만원' else 1)
+            b = next((x for x in lst if x is not a and x['result'].startswith('불일치')
+                      and abs((x['_v'] - x['_pv']) + da) <= tol), None)
+            if b:
+                amt = abs(da) / (tol if tol > 1 else 1)
+                a['result'] = f"재분류(행 간 이동 {amt:,.0f}: '{a['row']}' ↔ '{b['row']}' - 분류 변경 확인)"
+                b['result'] = f"재분류(행 간 이동 {amt:,.0f}: '{b['row']}' ↔ '{a['row']}' - 분류 변경 확인)"
+    taken = set()
+    for m in out:
+        if not m['result'].startswith('불일치') or m.get('_pv') is None or not m.get('_k'):
+            continue
+        d = m['_v'] - m['_pv']
+        free = [x for x in pool.get(grp(m['_k']), []) if id(x[0]) not in taken]
+        hit = None
+        for n in (1, 2):
+            hit = next((c for c in combinations(free, n) if abs(sum(s * v for _, s, v in c) - d) < 0.5), None)
+            if hit:
+                break
+        if not hit:
+            continue
+        desc = []
+        for o, sg, v in hit:
+            taken.add(id(o))
+            desc.append(f"전기보고서 '{o['row']}' 행 통합" if sg > 0 else f"'{o['row']}' 행 분리")
+            if sg < 0:
+                o['result'] = f"재분류(전기보고서 '{m['row']}'에서 분리)"
+        m['result'] = '재분류(' + ', '.join(desc) + ' 시 일치 - 재분류 공시 확인)'
+
+
+def _fv_level_compare(cur, prior, rename: dict) -> list:
+    """공정가치 서열 표: 당기보고서 전기말 수준 ↔ 전기보고서 당기말 수준 (같은 항목의 수준 분류가 바뀌었는지)."""
+    def tabs(rep, want):
+        out = {}
+        for t in rep.note_tables:
+            lv = rep.fv_levels(t)
+            if lv and rep.period_tag(t) == want:
+                out.setdefault(_clean_title(t['note_title']), []).append((t, lv))
+        return out
+    ct, pt = tabs(cur, '전기'), tabs(prior, '당기')
+    fmt = lambda x: ','.join(f'수준{i}' for i in sorted(x))
+    res = []
+    for nk, lst in ct.items():
+        plist = pt.get(rename.get(nk, nk)) or []
+        for t, lv in lst:
+            for k, cv in lv.items():
+                hit = next((plv[k] for _, plv in plist if k in plv), None)
+                if hit is None:
+                    continue
+                same = hit['levels'] == cv['levels']
+                res.append({'note': t['note'], 'note_title': t['note_title'], 'table': t['title'], 'row': cv['label'],
+                            'col': '공정가치 수준', 'unit': t['unit'], 'cur_prior': cv['amt'], 'prior_cur': hit['amt'],
+                            'cur_page': cur.pg(t['page']), 'prior_page': None, 'prior_note': None, 'prior_row': None,
+                            'prior_note_title': None, 'cur_tid': t['id'],
+                            'result': f"일치(수준 동일: {fmt(cv['levels'])})" if same else
+                                      f"불일치(수준 변경: 전기보고서 {fmt(hit['levels'])} → 당기보고서 전기 {fmt(cv['levels'])})"})
+    return res
+
+
+def annotate_table_list(wb, prefix: str, note_nums: list) -> None:
+    """추출표목록 시트에 '전기대사' 건수 열을 붙이고, 합계/롤포워드 구조가 없어도 전기대사를 한 표는 상태에 표시."""
+    name = f'{prefix}추출표목록'[:31]
+    if name not in wb.sheetnames:
+        return
+    from openpyxl.styles import Font, PatternFill
+    from copy import copy
+    ws = wb[name]
+    cnt, bad = {}, {}
+    for r in note_nums:
+        tid = r.get('cur_tid')
+        if tid is None:
+            continue
+        cnt[tid] = cnt.get(tid, 0) + 1
+        if r['result'].startswith('불일치'):
+            bad[tid] = bad.get(tid, 0) + 1
+    hdr = [c.value for c in ws[1]]
+    if '상태' not in hdr or '표ID' not in hdr:
+        return
+    jst, jid = hdr.index('상태') + 1, hdr.index('표ID') + 1
+    jc = ws.max_column + 1
+    ws.cell(1, jc, '전기대사건수')
+    ws.cell(1, jc + 1, '전기대사불일치')
+    for k in (jc, jc + 1):
+        ws.cell(1, k).font = copy(ws.cell(1, jst).font); ws.cell(1, k).fill = copy(ws.cell(1, jst).fill)
+        ws.cell(1, k).alignment = copy(ws.cell(1, jst).alignment)
+        ws.column_dimensions[ws.cell(1, k).column_letter].width = 12
+    for i in range(2, ws.max_row + 1):
+        tid = ws.cell(i, jid).value
+        if tid is None:
+            continue
+        n, b = cnt.get(tid, 0), bad.get(tid, 0)
+        ws.cell(i, jc, n); ws.cell(i, jc + 1, b)
+        for k in (jc, jc + 1):
+            ws.cell(i, k).font = copy(ws.cell(i, jst).font)
+        st = ws.cell(i, jst).value or ''
+        if st == '합계/롤포워드 구조 없음' and n:
+            ws.cell(i, jst, '합계구조 없음(전기대사만)')
+    if ws.auto_filter.ref:
+        ws.auto_filter.ref = f'A1:{ws.cell(ws.max_row, jc + 1).coordinate}'
 
 
 def summary(note_list: list, note_nums: list, fs_rows: list) -> dict:
