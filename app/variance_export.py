@@ -95,6 +95,11 @@ def _add_footing_sheets(wb, result: dict) -> None:
             from .rules import biz_report as br
             br.add_sheet(wb, f"{prefix}사업보고서대사", d["biz_compare"],
                          f"{lbl} 감사보고서 ↔ 사업보고서({d.get('biz_file') or ''}) 대사 - 재무제표 행·주석 표 칸, 같은 기간끼리")
+        if d.get("biz_other"):
+            from .rules import biz_report as br
+            br.add_sheet(wb, f"{prefix}사업보고서기타대사", d["biz_other"],
+                         f"{lbl} 사업보고서 기타 대사 - 요약재무정보·주요배당지표·V. 회계감사인의 감사의견 등(감사의견·KAM·감사시간·"
+                         f"감사위원회 커뮤니케이션·감사인 변경)·내부회계관리제도 감사의견")
         if d.get("note_xbrl") is not None:
             nm = {"pdf": "PDF", "dsd": "원문"}.get(d.get("source_kind"), "보고서")
             fc.add_sheet(wb, f"{prefix}주석XBRL대사", d["note_xbrl"], nm, "XBRL",

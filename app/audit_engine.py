@@ -186,8 +186,11 @@ def _biz_reports(biz_path, report=None) -> tuple:
         from .rules import biz_report as br
         if report:
             report("사업보고서 재무제표·주석 분석 중...", None)
-        reps = br.build_reports(biz_path, os.path.basename(str(biz_path)))
-        return reps, (None if reps else "사업보고서에서 'III. 재무에 관한 사항'의 재무제표·주석을 찾지 못했습니다.")
+        pages = af.Report(biz_path, os.path.basename(str(biz_path))).pages
+        reps = br.build_reports(pages, os.path.basename(str(biz_path)))
+        err = None if reps else "사업보고서에서 'III. 재무에 관한 사항'의 재무제표·주석을 찾지 못했습니다."
+        reps["_pages"] = pages
+        return reps, err
     except Exception as e:  # noqa: BLE001
         return {}, f"{type(e).__name__}: {e}"
 
@@ -333,6 +336,23 @@ def run_review(fs_type: str, accounting_standard: str, files: dict, settings: di
                                                           alt_path=files.get("main_alt"),
                                                           **biz_kw("연결" if fs_type == "연결" else "별도"))
         docs = [result["sections"]["single"]]
+    # 사업보고서 기타 대사(요약재무정보·배당·V. 회계감사인의 감사의견 등·내부회계) - 회사 단위라 연결/별도 행을 각 구역에 나눠 붙임
+    if files.get("biz") and biz_reps.get("_pages"):
+        try:
+            from .rules import biz_other as bo
+            secs = result["sections"]
+            side_sec = ({"연결": "consol", "별도": "separate"} if fs_type == "연결 vs 별도" else
+                        {("연결" if fs_type == "연결" else "별도"): "single"})
+            audit = {k: secs[v]["footing"] for k, v in side_sec.items()}
+            ov = {k: secs[v]["overview"] for k, v in side_sec.items()}
+            rows = bo.check(biz_reps["_pages"], audit, ov)
+            for side, key in side_sec.items():
+                mine = [r for r in rows if r["stmt"] == side or (r["stmt"] == "공통" and key in ("separate", "single"))]
+                secs[key]["biz_other"] = mine
+                secs[key]["footing_summary"].append(bo.summary(mine))
+        except Exception as e:  # noqa: BLE001
+            for d in docs:
+                d["footing_errors"].append(f"사업보고서 기타 대사 실패: {type(e).__name__}: {e}")
     # 당기·전기를 바꿔 처리한 경우 개요 시트의 '전기:' 파일명 옆에 표시
     for key, lbl in (("consol", "연결"), ("separate", "별도"), ("single", fs_type)):
         pr = (result["sections"].get(key) or {}).get("prior")

@@ -337,7 +337,7 @@ def add_sheet(wb, name: str, rows: list, a_name: str, b_name: str, title: str) -
     n = ws.max_row
     if n >= 3:
         rng = f'A3:M{n}'
-        ws.conditional_formatting.add(rng, FormulaRule(formula=['$K3="불일치"'], fill=PatternFill('solid', start_color='F8CBAD')))
+        ws.conditional_formatting.add(rng, FormulaRule(formula=['LEFT($K3,3)="불일치"'], fill=PatternFill('solid', start_color='F8CBAD')))
         ws.conditional_formatting.add(rng, FormulaRule(formula=['LEFT($K3,4)="확인필요"'], fill=PatternFill('solid', start_color='FFF2CC')))
     ws.freeze_panes = 'A3'
     ws.auto_filter.ref = f'A2:M{max(n, 2)}'
