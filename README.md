@@ -31,6 +31,33 @@
 
 명령줄로 실행하려면: `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt` → `python main.py`
 
+**`.venv` 폴더는 어디서 생기나요?**
+- 배포 ZIP에는 `.venv`가 없습니다. `run.bat`을 처음 실행할 때 이 PC에서 만들어집니다.
+- `run.bat`은 실행할 때마다 `.venv`가 있는지 먼저 확인합니다.
+  - 없으면: 이 PC의 Python으로 `.venv`를 만들고 필요한 패키지(customtkinter, pypdf, pdfplumber, openpyxl, 끌어다 놓기용 tkinterdnd2)를 그 안에 설치합니다. 몇 분 걸리고 인터넷이 필요합니다.
+  - 있으면: 패키지가 다 있는지 확인하고 바로 프로그램을 띄웁니다. 빠진 패키지가 있으면 그것만 설치합니다.
+  - `.venv`가 손상되어 있으면 지우고 다시 만듭니다.
+- 배포 ZIP에 넣지 않는 이유: 패키지가 들어 있어 용량이 크고, PC마다 Python 경로가 달라 다른 PC에서 만든 `.venv`는 제대로 동작하지 않을 수 있기 때문입니다.
+- `.venv`를 지워도 다음 실행 때 다시 만들어집니다(처음 실행처럼 시간이 더 걸림).
+
+**폴더 구성 (`run.bat`으로 실행할 때)**
+
+| 항목 | 용도 | 지워도 되나 |
+|---|---|---|
+| `app`, `main.py`, `requirements.txt`, `run.bat` | 프로그램 본체 | 안 됨 |
+| `.venv` | `run.bat`이 만든 패키지 설치 폴더 | 지우면 다음 실행 때 다시 설치 |
+| `README.md` | 이 설명 가이드 | 실행에는 영향 없음 |
+| `CLAUDE.md` | 개발 이력 인수인계 문서(Claude Code 작업용) | 실행에는 영향 없음(남겨 두기 권장) |
+| `build_exe.bat` | EXE 만들기용 | EXE를 쓰지 않으면 지워도 됨 |
+| `tests` | 회귀 테스트(개발용) | 지워도 됨 |
+| `.gitattributes`, `.gitignore` | GitHub 관리용 | 지워도 됨 |
+
+**새 버전으로 바꾸는 방법**
+1. (선택) 기존 폴더를 백업합니다.
+2. 받은 ZIP을 풀고, 안의 `FSS_Review_Program` 폴더 내용을 기존 폴더에 모두 덮어씁니다. `.venv`는 그대로 둡니다.
+3. `app\rules` 폴더에 새 파일(예: `biz_other.py`)이 있으면 새 버전으로 바뀐 것입니다.
+4. 받은 ZIP과 압축을 푼 폴더는 지워도 됩니다. 새 버전에 필요한 패키지가 늘었으면 `run.bat`이 실행할 때 알아서 추가로 설치합니다.
+
 **파일 처리 위치**: 업로드한 PDF(당기·전기)와 XBRL ZIP은 **이 PC 안에서 프로그램이 직접 읽고** 결과 Excel을
 다운로드 폴더에 저장합니다. 외부 서버나 AI로 전송하지 않으며, 패키지 설치 후에는 인터넷 연결 없이 동작합니다.
 
