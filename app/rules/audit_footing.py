@@ -2169,7 +2169,12 @@ class Report:
                 c['결과'] = '확인필요'
                 c['검증식'] += ' / XBRL 표 재구성 - 감사보고서(PDF·원문) 표로 확인'
 
+    def _note_refs(self):
+        from . import note_refs
+        self.ref_checks = note_refs.check(self)
+
     def run(self):
+        self.ref_checks = []
         self.errors = []
         self.special = []
         self.sce = {'cols': [], 'names': [], 'rows': []}
@@ -2189,7 +2194,8 @@ class Report:
                  ('주석 표 파싱', self.parse_notes), ('주석 풋팅', self.foot_notes), ('재무제표-주석 대사', self.fs_vs_notes),
                  ('재무제표-주석 합산 대사', self.fs_note_pair_sums),
                  ('주석 변동표-재무상태표 연속성', self.note_rollforward_vs_bs),
-                 ('본문 서술금액', self.narrative), ('특수검증', self.special_checks), ('XBRL 표 판정', self._xbrl_soften)]
+                 ('본문 서술금액', self.narrative), ('특수검증', self.special_checks), ('XBRL 표 판정', self._xbrl_soften),
+                 ('주석 번호 참조 대사', self._note_refs)]
         for name, fn in steps:
             try:
                 fn()
@@ -2292,11 +2298,13 @@ def to_variance_tables(rep: Report) -> dict:
 def summary_counts(rep: Report) -> list:
     areas = [('재무제표 본문 풋팅', rep.fs_checks), ('재무제표 간 대사', rep.cross_checks), ('주석 풋팅', rep.note_checks),
              ('재무제표↔주석 대사', rep.fs_note_checks), ('본문 서술금액 대사', rep.text_checks),
-             ('특수/주석간 검증', getattr(rep, 'special', []))]
+             ('특수/주석간 검증', getattr(rep, 'special', [])),
+             ('주석 번호 참조 대사', getattr(rep, 'ref_checks', []))]
     out = []
     for name, lst in areas:
         res = [c['결과'] for c in lst]
-        res = ['일치' if x in OK_SET else x for x in res]
+        # 주석 참조 대사의 '일치(유사 표현)'·'일치(관련 용어)'도 일치로 센다
+        res = ['일치' if x in OK_SET or (name == '주석 번호 참조 대사' and x.startswith('일치')) else x for x in res]
         out.append({'area': name, 'total': len(res), 'ok': res.count('일치'), 'rounding': res.count('단수차이'),
                     'mismatch': res.count('불일치'), 'other': len(res) - res.count('일치') - res.count('단수차이') - res.count('불일치')})
     return out
@@ -2324,6 +2332,9 @@ def exceptions(rep: Report) -> list:
     for c in getattr(rep, 'special', []):
         if c['결과'] != OK:
             ex.append(('특수검증', '', str(c['비고']).replace('p.', ''), c['검증항목'], f"{c['기준']} / {c['대사']}", c['기준금액'], c['대사금액'], c['결과']))
+    for c in getattr(rep, 'ref_checks', []):
+        if c['결과'] in ('불일치', '확인필요'):
+            ex.append(('주석참조대사', c['구분'], c['페이지'], c['항목'], f"{c['참조']} → {c['대상']} : {c['근거']}", None, None, c['결과']))
     order = {'불일치': 0, '부호표시 확인': 1, '표기 확인': 2, '단수차이': 3}
     ex.sort(key=lambda e: order.get(e[7], 4))   # 심각도 순 (불일치 → 부호/표기 → 단수차이 → 미발견 등)
     return ex
@@ -2409,7 +2420,9 @@ def add_excel_sheets(wb, label: str, rep: Report, prefix: str = '') -> None:
             ws.conditional_formatting.add(rng, CellIsRule(operator='equal', formula=['"일치(본문서술)"'], fill=GRN))
             ws.conditional_formatting.add(rng, CellIsRule(operator='equal', formula=['"일치(합산)"'], fill=GRN))
             ws.conditional_formatting.add(rng, CellIsRule(operator='equal', formula=['"일치(반올림범위)"'], fill=GRN))
-            ws.conditional_formatting.add(rng, FormulaRule(formula=[f'AND({L}2<>"일치",{L}2<>"불일치",{L}2<>"일치(본문서술)",{L}2<>"일치(합산)",{L}2<>"일치(반올림범위)")'], fill=YEL))
+            # '일치(유사 표현)'·'일치(관련 용어)' 등 일치로 시작하는 판정은 초록 (부호표시 확인 대상인 '일치(부호표시)'는 노랑 유지)
+            ws.conditional_formatting.add(rng, FormulaRule(formula=[f'AND(LEFT({L}2,2)="일치",{L}2<>"일치(부호표시)")'], fill=GRN))
+            ws.conditional_formatting.add(rng, FormulaRule(formula=[f'AND(OR(LEFT({L}2,2)<>"일치",{L}2="일치(부호표시)"),{L}2<>"불일치")'], fill=YEL))
         return ws
 
     ws = sheet('풋팅요약', ['검증영역', '검증건수', '일치', '단수차이', '불일치', '기타(확인필요)'],
@@ -2455,6 +2468,10 @@ def add_excel_sheets(wb, label: str, rep: Report, prefix: str = '') -> None:
     for i, c in enumerate(sp, start=2):
         if c['차이'] is not None:
             ws.cell(i, 6).value = f'=C{i}-E{i}'
+    sheet('주석참조대사', ['구분', '위치', '페이지', '참조한 곳(계정·문장)', '참조 표기', '대상 주석(항목)', '결과', '근거'],
+          [(c['구분'], c['위치'], c['페이지'], c['항목'], c['참조'], c['대상'], c['결과'], c['근거'])
+           for c in sorted(getattr(rep, 'ref_checks', []), key=lambda c: (c['결과'] != '불일치', c['결과'] != '확인필요'))],
+          [16, 22, 7, 46, 20, 40, 14, 56], result_col=7, wrap=(4, 6, 8))
     chk = {}
     for c in rep.note_checks:
         chk.setdefault(c['표ID'], []).append(c['결과'])
