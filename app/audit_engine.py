@@ -178,8 +178,23 @@ def _format_compares(rep, path, alt_path, xbrl_source, xbrl_kind, label):
     return fmt, fmt_err, nx, nx_err
 
 
+def _biz_reports(biz_path, report=None) -> tuple:
+    """사업보고서 → ({'연결': Report, '별도': Report}, 오류문구)."""
+    if not biz_path:
+        return {}, None
+    try:
+        from .rules import biz_report as br
+        if report:
+            report("사업보고서 재무제표·주석 분석 중...", None)
+        reps = br.build_reports(biz_path, os.path.basename(str(biz_path)))
+        return reps, (None if reps else "사업보고서에서 'III. 재무에 관한 사항'의 재무제표·주석을 찾지 못했습니다.")
+    except Exception as e:  # noqa: BLE001
+        return {}, f"{type(e).__name__}: {e}"
+
+
 def _single_doc_review(path: str, label: str, pm_threshold, xbrl_source, xbrl_kind,
-                        report=None, prior_path: str | None = None, alt_path: str | None = None) -> dict:
+                        report=None, prior_path: str | None = None, alt_path: str | None = None,
+                        biz_rep=None, biz_file: str | None = None, biz_err: str | None = None) -> dict:
     doc = pdf_utils.load_pdf(path)
     if report:
         report(f"{label} 정밀 풋팅(재무제표·주석 표 좌표 분석) 중...", None)
@@ -213,8 +228,18 @@ def _single_doc_review(path: str, label: str, pm_threshold, xbrl_source, xbrl_ki
 
     fmt, fmt_err, nx, nx_err = _format_compares(rep, path, alt_path, xbrl_source, xbrl_kind, label)
     from .rules import format_compare as fc
+    biz_rows = None
+    if biz_rep is not None:
+        try:
+            from .rules import biz_report as br
+            biz_rows = br.compare(rep, biz_rep)
+        except Exception as e:  # noqa: BLE001
+            biz_err = f"{type(e).__name__}: {e}"
+    elif biz_file and not biz_err:
+        biz_err = f"사업보고서에 {label} 재무제표가 없습니다."
     extra = ([fc.summary(fmt, 'PDF ↔ 원문 대사')] if fmt is not None else []) + \
-            ([fc.summary(nx, '주석 ↔ XBRL 대사')] if nx is not None else [])
+            ([fc.summary(nx, '주석 ↔ XBRL 대사')] if nx is not None else []) + \
+            ([fc.summary(biz_rows, '감사보고서 ↔ 사업보고서 대사')] if biz_rows is not None else [])
     overview = build_overview(doc.full_text, rep)
     checklist = evaluate_audit_checklist(doc.full_text)
     opinion = detect_audit_opinion(doc.full_text)
@@ -244,8 +269,11 @@ def _single_doc_review(path: str, label: str, pm_threshold, xbrl_source, xbrl_ki
         "format_compare": fmt,
         "note_xbrl": nx,
         "alt_file": os.path.basename(str(alt_path)) if alt_path else None,
+        "biz_compare": biz_rows,
+        "biz_file": os.path.basename(str(biz_file)) if biz_file else None,
         "footing_errors": getattr(rep, "errors", []) + ([f"PDF ↔ 원문 대사 실패: {fmt_err}"] if fmt_err else [])
-                          + ([f"주석 ↔ XBRL 대사 실패: {nx_err}"] if nx_err else []),
+                          + ([f"주석 ↔ XBRL 대사 실패: {nx_err}"] if nx_err else [])
+                          + ([f"사업보고서 대사: {biz_err}"] if biz_err else []),
         "legacy": {"sum_check": legacy_sum},
     }
 
@@ -277,15 +305,17 @@ def run_review(fs_type: str, accounting_standard: str, files: dict, settings: di
             swapped.append(lbl)
     result["order_swapped"] = swapped
 
+    biz_reps, biz_err = _biz_reports(files.get("biz"), report)
+    biz_kw = lambda side: dict(biz_rep=biz_reps.get(side), biz_file=files.get("biz"), biz_err=biz_err)
     if fs_type == "연결 vs 별도":
         report("연결 감사보고서 분석/풋팅 중...", 5)
         result["sections"]["consol"] = _single_doc_review(files["consol"], "연결", pm_consol, xbrl_source,
                                                            "consolidated", prior_path=files.get("prior_consol"),
-                                                           alt_path=files.get("consol_alt"))
+                                                           alt_path=files.get("consol_alt"), **biz_kw("연결"))
         report("별도 감사보고서 분석/풋팅 중...", 40)
         result["sections"]["separate"] = _single_doc_review(files["separate"], "별도", pm_separate,
                                                              xbrl_source, "separate", prior_path=files.get("prior_separate"),
-                                                             alt_path=files.get("separate_alt"))
+                                                             alt_path=files.get("separate_alt"), **biz_kw("별도"))
         report("연결 vs 별도 비교 중...", 75)
         cdoc = pdf_utils.load_pdf(files["consol"], extract_tables=False)
         sdoc = pdf_utils.load_pdf(files["separate"], extract_tables=False)
@@ -300,7 +330,8 @@ def run_review(fs_type: str, accounting_standard: str, files: dict, settings: di
         result["sections"]["single"] = _single_doc_review(files["main"], fs_type, pm, xbrl_source,
                                                           se.FS_TYPE_TO_XBRL_KIND.get(fs_type),
                                                           prior_path=files.get("prior_main"),
-                                                          alt_path=files.get("main_alt"))
+                                                          alt_path=files.get("main_alt"),
+                                                          **biz_kw("연결" if fs_type == "연결" else "별도"))
         docs = [result["sections"]["single"]]
     # 당기·전기를 바꿔 처리한 경우 개요 시트의 '전기:' 파일명 옆에 표시
     for key, lbl in (("consol", "연결"), ("separate", "별도"), ("single", fs_type)):

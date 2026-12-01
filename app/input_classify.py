@@ -21,7 +21,7 @@ PRIORITY = {'dsd': 0, 'pdf': 1, 'xbrl': 2}
 SLOT_LABEL = {'consol': '당기 연결', 'separate': '당기 별도', 'prior_consol': '전기 연결',
               'prior_separate': '전기 별도', 'main': '당기', 'prior_main': '전기',
               'consol_alt': '당기 연결(PDF↔원문 대사용)', 'separate_alt': '당기 별도(PDF↔원문 대사용)',
-              'main_alt': '당기(PDF↔원문 대사용)'}
+              'main_alt': '당기(PDF↔원문 대사용)', 'biz': '사업보고서(감사보고서와 대사)'}
 
 
 def _first_texts(path: str, kind: str, n: int = 15) -> list:
@@ -72,11 +72,27 @@ def _xbrl_info(path: str) -> dict:
     return out
 
 
+def _is_business_report(path: str, kind: str) -> bool:
+    """사업보고서(반기·분기보고서 포함): 표지·목차에 '사업보고서'와 'I. 회사의 개요'·'III. 재무에 관한 사항'."""
+    if kind == 'dsd':
+        dn = _dsd_docname(path)
+        if dn:
+            return bool(re.search(r'사업보고서|반기보고서|분기보고서', dn))
+    head = re.sub(r'\s+', '', '\n'.join(_first_texts(path, kind, 3)))
+    return bool(re.search(r'사업보고서|반기보고서|분기보고서', head)) and \
+        bool(re.search(r'회사의개요|재무에관한사항', head))
+
+
 def describe(path: str) -> dict:
-    """{'path','name','kind','kind_label','consol'(True/False/None),'term','end','xbrl_has'}"""
+    """{'path','name','kind','kind_label','consol'(True/False/None),'term','end','xbrl_has','biz'}"""
     kind = ds.detect_kind(path)
     info = {'path': path, 'name': os.path.basename(path), 'kind': kind,
-            'kind_label': ds.KIND_LABEL.get(kind, '알 수 없음'), 'consol': None, 'term': 0, 'end': 0, 'xbrl_has': []}
+            'kind_label': ds.KIND_LABEL.get(kind, '알 수 없음'), 'consol': None, 'term': 0, 'end': 0, 'xbrl_has': [],
+            'biz': False}
+    if kind in ('pdf', 'dsd') and _is_business_report(path, kind):
+        info['biz'] = True
+        info['kind_label'] = '사업보고서 ' + info['kind_label']
+        return info
     if kind == 'xbrl':
         x = _xbrl_info(path)
         info.update(term=x['term'], end=x['end'], xbrl_has=x['has'])
@@ -98,7 +114,8 @@ def classify(paths: list) -> dict:
     """여러 파일 → {'fs_type', 'files': {칸: 경로}, 'xbrl_source', 'items': [describe…], 'assign': [(칸, 이름, 형식)], 'warnings'}"""
     items = [describe(p) for p in paths]
     warnings = [f"'{it['name']}': 감사보고서 PDF·DART 원문(.dsd)·XBRL ZIP이 아니어서 제외" for it in items if it['kind'] == 'unknown']
-    items_ok = [it for it in items if it['kind'] != 'unknown']
+    biz = [it for it in items if it.get('biz')]
+    items_ok = [it for it in items if it['kind'] != 'unknown' and not it.get('biz')]
     keyf = lambda it: (it['term'], it['end'])
     cur_key = max((keyf(it) for it in items_ok), default=(0, 0))
     # 기수를 못 읽은 파일(0)은 당기로 본다
@@ -142,6 +159,14 @@ def classify(paths: list) -> dict:
                 assign.append((f'{slot}_alt', extra['name'], extra['kind_label']))
             elif extra['path'] != best['path']:
                 warnings.append(f"'{extra['name']}': {SLOT_LABEL[slot]}에 '{best['name']}'({best['kind_label']})를 사용해 보조로만 둠")
+    if biz:
+        # 사업보고서: 감사보고서(당기)와 대사 - 여러 개면 원문 > PDF, 같은 형식이면 첫 파일
+        b = sorted(biz, key=lambda it: PRIORITY.get(it['kind'], 9))[0]
+        files['biz'] = b['path']
+        assign.append(('biz', b['name'], b['kind_label']))
+        for extra in biz:
+            if extra is not b:
+                warnings.append(f"'{extra['name']}': 사업보고서는 하나만 대사 - '{b['name']}' 사용")
     used = {str(v) for v in files.values()} | ({xbrl_source} if xbrl_source else set())
     for it in items_ok:
         if it['path'] not in used and not any(it['name'] in w for w in warnings):

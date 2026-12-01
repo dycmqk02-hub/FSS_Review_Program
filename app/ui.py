@@ -26,7 +26,7 @@ FILE_TYPES = [("감사보고서 PDF·DART 원문·XBRL", "*.pdf *.dsd *.zip *.xm
               ("DART 원문", "*.dsd *.xml"), ("XBRL ZIP", "*.zip"), ("모든 파일", "*.*")]
 SLOT_ATTR = {"main": "main_pdf_path", "consol": "consol_pdf_path", "separate": "separate_pdf_path",
              "prior_main": "prior_main_pdf_path", "prior_consol": "prior_consol_pdf_path",
-             "prior_separate": "prior_separate_pdf_path"}
+             "prior_separate": "prior_separate_pdf_path", "biz": "biz_pdf_path"}
 
 APP_TITLE = "보고서 Review프로그램"
 
@@ -106,6 +106,7 @@ class App(ctk.CTk, *_DND_BASES):
         self.prior_main_pdf_path = None
         self.prior_consol_pdf_path = None
         self.prior_separate_pdf_path = None
+        self.biz_pdf_path = None
         self.xbrl_source_path = None
         self.xbrl_verify_var = ctk.BooleanVar(value=True)
         self.auto_summary = None
@@ -376,6 +377,8 @@ class App(ctk.CTk, *_DND_BASES):
                 self._file_row(self.file_section, "(선택) 전기 별도 감사보고서", "prior_separate")
             else:
                 self._file_row(self.file_section, f"(선택) 전기 {self.fs_type.get()} 감사보고서", "prior_main")
+            # 선택: 당기 사업보고서 - 'III. 재무에 관한 사항'의 재무제표·주석을 감사보고서와 칸 단위 대사
+            self._file_row(self.file_section, "(선택) 사업보고서 (감사보고서와 대사)", "biz")
 
     def _file_row(self, parent, label, key, required=False):
         frame = ctk.CTkFrame(parent, fg_color="transparent")
@@ -487,7 +490,7 @@ class App(ctk.CTk, *_DND_BASES):
                 return
             files = {"main": self.main_pdf_path}
         if report_type == "감사":
-            for k in ("prior_main", "prior_consol", "prior_separate"):
+            for k in ("prior_main", "prior_consol", "prior_separate", "biz"):
                 if getattr(self, f"{k}_pdf_path", None):
                     files[k] = getattr(self, f"{k}_pdf_path")
         if report_type == "감사":
@@ -577,6 +580,7 @@ class App(ctk.CTk, *_DND_BASES):
         self.prior_main_pdf_path = None
         self.prior_consol_pdf_path = None
         self.prior_separate_pdf_path = None
+        self.biz_pdf_path = None
         self.xbrl_source_path = None
         self.alt_files = {}
         self.xbrl_verify_var.set(True)

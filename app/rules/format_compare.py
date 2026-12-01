@@ -31,16 +31,23 @@ def compare_fs(a, b, a_name: str, b_name: str) -> list:
         ar = [r for r in a.fs_rows.get(code, []) if r['cy'] is not None or r['py'] is not None]
         br = [r for r in b.fs_rows.get(code, []) if r['cy'] is not None or r['py'] is not None]
         pair, used = {}, set()
+        # 0) 같은 이름 + 같은 금액  0.5) 같은 금액(0 아님)인데 상대 행 이름이 이쪽에 아예 없는 행(계정명이 다르게 표시됨)
         # 1) 같은 이름(같은 이름이 여럿이면 순서대로)  2) 이름이 달라도 당기·전기 금액이 모두 같은 행(0 아님)
-        for stage in (1, 2):
+        akeys = {_key(r['label']) for r in ar}
+        same_amt = lambda r, p: (r['cy'], r['py']) == (p['cy'], p['py']) and any((r['cy'], r['py']))
+        same_abs = lambda r, p: (abs(r['cy'] or 0), abs(r['py'] or 0)) == (abs(p['cy'] or 0), abs(p['py'] or 0)) and any((r['cy'], r['py']))
+        for stage in (0, 0.5, 0.7, 1, 2):
             for i, r in enumerate(ar):
                 if i in pair:
                     continue
                 for j, p in enumerate(br):
                     if j in used:
                         continue
-                    if (stage == 1 and _key(r['label']) == _key(p['label'])) or \
-                            (stage == 2 and (r['cy'], r['py']) == (p['cy'], p['py']) and any((r['cy'], r['py']))):
+                    kr, kp = _key(r['label']), _key(p['label'])
+                    if (stage == 0 and kr == kp and (r['cy'], r['py']) == (p['cy'], p['py'])) or \
+                            (stage == 0.5 and kp not in akeys and same_amt(r, p)) or \
+                            (stage == 0.7 and kr == kp and same_abs(r, p)) or \
+                            (stage == 1 and kr == kp) or (stage == 2 and same_amt(r, p)):
                         pair[i] = j; used.add(j); break
         for i, r in enumerate(ar):
             p = br[pair[i]] if i in pair else None
@@ -57,7 +64,7 @@ def compare_fs(a, b, a_name: str, b_name: str) -> list:
                 else:
                     res = '일치' if av == bv else '불일치'
                 out.append({'area': '재무제표', 'stmt': stmt, 'note': None, 'table': stmt, 'row': r['label'],
-                            'col': per, 'period': per, 'a': av, 'b': bv,
+                            'col': per, 'period': per, 'a': av, 'b': bv, 'b_row': p['label'] if p else None,
                             'diff': (av - bv) if av is not None and bv is not None else None, 'unit': '',
                             'result': res, 'a_page': a.pg(r['page']) if r.get('page') else None,
                             'b_page': b.pg(p['page']) if p and p.get('page') else None})
@@ -69,24 +76,27 @@ def compare_fs(a, b, a_name: str, b_name: str) -> list:
                             'b_page': b.pg(p['page']) if p.get('page') else None})
     # 자본변동표: 행(기초·변동·기말) × 열(자본 구성요소)
     sa, sb = a.sce, b.sce
-    bmap, seen = {}, {}
-    for r in sb.get('rows', []):
-        k = (_key(r['label']), seen.get(_key(r['label']), 0)); seen[_key(r['label'])] = k[1] + 1
-        bmap[k] = r
-    seen = {}
-    for r in sa.get('rows', []):
-        k = (_key(r['label']), seen.get(_key(r['label']), 0)); seen[_key(r['label'])] = k[1] + 1
-        p = bmap.get(k)
+    pmap = _sce_pairs(sa.get('rows', []), sb.get('rows', []))
+    cmap = _sce_cols(sa, sb, pmap)
+    grp = {}
+    for j, bj in cmap.items():
+        grp.setdefault(bj, []).append(j)
+    for i, r in enumerate(sa.get('rows', [])):
+        p = pmap.get(i)
         for j, nm in enumerate(sa.get('names', [])):
             av = r['vals'][j] if j < len(r['vals']) else None
-            bj = sb['names'].index(nm) if nm in sb.get('names', []) else (j if len(sb.get('names', [])) == len(sa['names']) else None)
+            bj = cmap.get(j)
             bv = p['vals'][bj] if p is not None and bj is not None and bj < len(p['vals']) else None
             if av is None and bv is None:
                 continue
             if p is None:
                 res = f'{b_name}에 없음'
+            elif bj is None:
+                res = f'참고(0원 - {b_name}에 열 없음)' if not av else f'확인필요({b_name}에 같은 열 없음)'
             elif (av or 0) == (bv or 0):
                 res = '일치'
+            elif len(grp.get(bj, [])) > 1 and abs(sum((r['vals'][g] or 0) for g in grp[bj] if g < len(r['vals'])) - (bv or 0)) < 0.5:
+                res = f'일치({b_name}는 열을 합쳐 표시: {"+".join(sa["names"][g] for g in grp[bj])})'
             else:
                 res = '불일치'
             out.append({'area': '재무제표', 'stmt': '자본변동표', 'note': None, 'table': '자본변동표', 'row': r['label'],
@@ -94,6 +104,63 @@ def compare_fs(a, b, a_name: str, b_name: str) -> list:
                         'diff': (av or 0) - (bv or 0) if p is not None else None, 'unit': '', 'result': res,
                         'a_page': None, 'b_page': None})
     return out
+
+
+_SCE_DATE = re.compile(r'(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})')
+
+
+def _sce_key(lbl: str) -> str:
+    """자본변동표 행 키: 날짜가 있으면 날짜('2024.1.1(전기초)' = '2024.01.01 (기초자본)'), 없으면 이름."""
+    m = _SCE_DATE.search(lbl or '')
+    if not m:
+        return _key(lbl)
+    t = re.sub(r'\s', '', lbl)
+    kind = '초' if re.search(r'기초|기\s*초|초\)', t) else ('말' if re.search(r'기말|말\)', t) else '')
+    return f'{int(m.group(1))}-{int(m.group(2))}-{int(m.group(3))}{kind}'
+
+
+def _sce_cols(sa: dict, sb: dict, pmap: dict) -> dict:
+    """자본변동표 열 짝: ① 같은 열 이름 ② 짝지은 행들에서 0 아닌 금액이 가장 많이 같은 열(열 이름 표기가 다를 때:
+    '결손금' ↔ '이익잉여금(결손금)', '총계' ↔ '합계') ③ 열 수가 같으면 같은 위치."""
+    na, nb = sa.get('names', []), sb.get('names', [])
+    cmap = {j: nb.index(nm) for j, nm in enumerate(na) if nm and nm in nb}
+    pairs = [(r, pmap[i]) for i, r in enumerate(sa.get('rows', [])) if i in pmap]
+    for j in range(len(na)):
+        if j in cmap:
+            continue
+        score = {}
+        for r, p in pairs:
+            av = r['vals'][j] if j < len(r['vals']) else None
+            if not av:
+                continue
+            for k, bv in enumerate(p['vals']):
+                if bv is not None and abs(bv - av) < 0.5:
+                    score[k] = score.get(k, 0) + 1
+        if score:
+            cmap[j] = max(score, key=lambda k: (score[k], -abs(k - j)))
+        elif len(na) == len(nb):
+            cmap[j] = j
+    return cmap
+
+
+def _sce_pairs(ar: list, br: list) -> dict:
+    """자본변동표 행 짝: ① 같은 키 + 같은 금액 묶음 ② 이름이 달라도 금액 묶음(0 아닌 값, 열 순서 무관)이 같은 행
+    ③ 같은 키(같은 키가 여럿이면 남은 것 중 순서대로)."""
+    vec = lambda r: tuple(sorted(round(v) for v in r['vals'] if v))
+    pair, used = {}, set()
+    for stage in (1, 2, 3):
+        for i, r in enumerate(ar):
+            if i in pair:
+                continue
+            k, v = _sce_key(r['label']), vec(r)
+            for j, q in enumerate(br):
+                if j in used:
+                    continue
+                same_k = _sce_key(q['label']) == k
+                if (stage == 1 and same_k and v and vec(q) == v) or (stage == 2 and v and vec(q) == v) or \
+                        (stage == 3 and same_k):
+                    pair[i] = j; used.add(j); break
+    return {i: br[j] for i, j in pair.items()}
 
 
 # ------------------------------------------------------------------ 주석 표
