@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>FSS Review Program 사용 가이드</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Noto Sans CJK KR", "Noto Sans KR", sans-serif; font-size: 10pt; line-height: 1.55; color: #1f2933; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 4mm; color: #0b3d5c; }
+  h2 { font-size: 14pt; color: #0b3d5c; border-bottom: 2px solid #0b3d5c; padding-bottom: 1.5mm; margin: 0 0 4mm; }
+  h3 { font-size: 11pt; color: #0b3d5c; margin: 5mm 0 2mm; }
+  p { margin: 0 0 2.5mm; }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  table { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 9pt; }
+  th, td { border: 1px solid #b8c4ce; padding: 1.6mm 2mm; vertical-align: top; text-align: left; }
+  th { background: #e6eef4; color: #0b3d5c; font-weight: 700; }
+  td.c, th.c { text-align: center; }
+  tr { page-break-inside: avoid; }
+  .note { background: #f4f7fa; border-left: 4px solid #0b3d5c; padding: 2.5mm 3.5mm; margin: 2mm 0 4mm; font-size: 9.3pt; }
+  .warn { background: #fff6e5; border-left: 4px solid #d98e04; padding: 2.5mm 3.5mm; margin: 2mm 0 4mm; font-size: 9.3pt; }
+  .tag { display: inline-block; padding: 0.3mm 2mm; border-radius: 2mm; font-size: 8.6pt; font-weight: 700; white-space: nowrap; }
+  .t-req { background: #fde2e1; color: #a61b1b; }
+  .t-opt { background: #e3eefc; color: #1d4f91; }
+  .r-ok { background: #e2f3e6; color: #1e6b34; }
+  .r-rd { background: #eef1f4; color: #4a5560; }
+  .r-ng { background: #f8cbad; color: #8a2b06; }
+  .r-ck { background: #fff1c2; color: #7a5a00; }
+  .r-ref { background: #e8e8f6; color: #3d3d8a; }
+  ol.steps { padding-left: 0; list-style: none; counter-reset: s; margin: 0 0 3mm; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 1.5mm 0 1.5mm 10mm; border-bottom: 1px dashed #d5dde4; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 1.5mm; width: 6.5mm; height: 6.5mm; border-radius: 50%;
+    background: #0b3d5c; color: #fff; font-weight: 700; text-align: center; line-height: 6.5mm; font-size: 9pt; }
+  ul { margin: 0 0 3mm; padding-left: 5mm; }
+  li { margin: 0.6mm 0; }
+  .cover { display: flex; flex-direction: column; justify-content: center; height: 250mm; }
+  .cover .sub { font-size: 12pt; color: #46596b; margin-bottom: 12mm; }
+  .cover .box { border: 1px solid #b8c4ce; border-radius: 3mm; padding: 5mm 6mm; }
+  .toc td { border: none; border-bottom: 1px dotted #c3ccd4; padding: 1.4mm 1mm; }
+  .small { font-size: 8.6pt; color: #4a5560; }
+  svg text { font-family: "Noto Sans CJK KR", sans-serif; }
+  .k { font-weight: 700; color: #0b3d5c; }
+  .tight h3 { margin: 3mm 0 1.5mm; }
+  .tight table { margin: 1mm 0 2.5mm; font-size: 8.7pt; }
+  .tight th, .tight td { padding: 1.1mm 1.8mm; }
+  .tight .note, .tight .warn { padding: 1.8mm 3mm; margin: 1.5mm 0 2.5mm; font-size: 8.8pt; }
+  .tight p { margin-bottom: 1.5mm; }
+</style>
+</head>
+<body>
+
+<!-- ===================== 표지 ===================== -->
+<div class="page cover">
+  <h1 style="font-size:26pt">FSS Review Program<br>사용 가이드</h1>
+  <div class="sub">감사보고서 리뷰 · 풋팅 · 보고서 간 대사 프로그램 &nbsp;|&nbsp; 2026년 12월판</div>
+  <div class="box">
+    <p class="k" style="margin-bottom:2mm">이 가이드로 알 수 있는 것</p>
+    <table class="toc">
+      <tr><td>1. 프로그램이 하는 일 (한눈에 보기)</td><td class="c">2</td></tr>
+      <tr><td>2. 준비물 — PC 환경과 준비할 파일</td><td class="c">3</td></tr>
+      <tr><td>3. 설치와 실행</td><td class="c">4</td></tr>
+      <tr><td>4. 사용 순서 (화면 따라하기)</td><td class="c">5</td></tr>
+      <tr><td>5. 무엇과 무엇을 대사하는가 (대사 지도)</td><td class="c">6</td></tr>
+      <tr><td>6. 결과물 — Excel 시트 안내</td><td class="c">8</td></tr>
+      <tr><td>7. 결과 판정 읽는 법</td><td class="c">9</td></tr>
+      <tr><td>8. 검토 방법 — 권장 순서와 관점</td><td class="c">10</td></tr>
+      <tr><td>9. 문제 해결 · 자주 묻는 질문</td><td class="c">11</td></tr>
+    </table>
+  </div>
+  <div class="warn" style="margin-top:8mm">
+    이 프로그램은 <b>1차 스크리닝 보조도구</b>입니다. AI 판단 없이 정해진 규칙으로 숫자와 문구를 맞춰 보며,
+    PDF에서 글자를 읽어 표를 복원하므로 잘못 읽거나 놓치는 경우가 있을 수 있습니다.
+    결과의 <b>불일치·확인필요는 반드시 보고서 원본으로 확인</b>하고, 최종 판단은 검토자가 직접 합니다.
+  </div>
+  <p class="small" style="margin-top:4mm">파일은 모두 이 PC 안에서만 읽고 처리합니다. 외부 서버나 AI로 보내지 않습니다.</p>
+</div>
+
+<!-- ===================== 1. 한눈에 보기 ===================== -->
+<div class="page">
+  <h2>1. 프로그램이 하는 일 (한눈에 보기)</h2>
+  <p>DART에서 받은 <b>감사보고서</b>를 올리면, 보고서 안의 숫자가 맞는지(풋팅), 재무제표와 주석이 서로 맞는지,
+  그리고 함께 올린 <b>전기 감사보고서 · 사업보고서 · XBRL</b>과 내용이 같은지를 자동으로 대사하여 화면과 Excel로 보여줍니다.</p>
+
+  <svg width="100%" viewBox="0 0 720 360" xmlns="http://www.w3.org/2000/svg">
+    <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0b3d5c"/></marker></defs>
+    <text x="95" y="18" text-anchor="middle" font-size="13" font-weight="700" fill="#0b3d5c">넣는 파일</text>
+    <text x="360" y="18" text-anchor="middle" font-size="13" font-weight="700" fill="#0b3d5c">프로그램</text>
+    <text x="625" y="18" text-anchor="middle" font-size="13" font-weight="700" fill="#0b3d5c">받는 결과</text>
+    <!-- inputs -->
+    <g font-size="11.5">
+      <rect x="5" y="32" width="180" height="56" rx="8" fill="#fde2e1" stroke="#a61b1b"/>
+      <text x="95" y="55" text-anchor="middle" font-weight="700" fill="#a61b1b">당기 감사보고서 (필수)</text>
+      <text x="95" y="74" text-anchor="middle" fill="#5a1010">연결 · 별도 (PDF 또는 dsd파일)</text>
+      <rect x="5" y="100" width="180" height="48" rx="8" fill="#e3eefc" stroke="#1d4f91"/>
+      <text x="95" y="121" text-anchor="middle" font-weight="700" fill="#1d4f91">전기 감사보고서 (선택)</text>
+      <text x="95" y="138" text-anchor="middle" fill="#1d4f91">PDF · dsd파일 · XBRL</text>
+      <rect x="5" y="160" width="180" height="48" rx="8" fill="#e3eefc" stroke="#1d4f91"/>
+      <text x="95" y="181" text-anchor="middle" font-weight="700" fill="#1d4f91">사업보고서 (선택)</text>
+      <text x="95" y="198" text-anchor="middle" fill="#1d4f91">당기, PDF 또는 dsd파일</text>
+      <rect x="5" y="220" width="180" height="48" rx="8" fill="#e3eefc" stroke="#1d4f91"/>
+      <text x="95" y="241" text-anchor="middle" font-weight="700" fill="#1d4f91">XBRL (선택)</text>
+      <text x="95" y="258" text-anchor="middle" fill="#1d4f91">ZIP 파일</text>
+      <rect x="5" y="280" width="180" height="48" rx="8" fill="#e3eefc" stroke="#1d4f91"/>
+      <text x="95" y="301" text-anchor="middle" font-weight="700" fill="#1d4f91">같은 보고서 다른 형식</text>
+      <text x="95" y="318" text-anchor="middle" fill="#1d4f91">PDF + dsd파일 함께 (선택)</text>
+    </g>
+    <!-- arrows in -->
+    <g stroke="#0b3d5c" stroke-width="1.6" marker-end="url(#a)" fill="none">
+      <path d="M185,60 L250,150"/><path d="M185,124 L250,160"/><path d="M185,184 L250,180"/>
+      <path d="M185,244 L250,200"/><path d="M185,304 L250,210"/>
+    </g>
+    <!-- engine -->
+    <rect x="255" y="70" width="210" height="220" rx="10" fill="#0b3d5c"/>
+    <g fill="#fff" font-size="11.5" text-anchor="middle">
+      <text x="360" y="98" font-weight="700" font-size="13">자동 분류 · 분석</text>
+      <text x="360" y="126">① 파일 종류 자동 인식</text>
+      <text x="360" y="148">(연결/별도 · 당기/전기 · 형식)</text>
+      <text x="360" y="176">② 감사보고서 풋팅</text>
+      <text x="360" y="198">(재무제표 · 주석 · 서로 대사)</text>
+      <text x="360" y="226">③ 보고서 간 대사</text>
+      <text x="360" y="248">(전기 · 사업보고서 · XBRL · dsd파일)</text>
+      <text x="360" y="274">④ 감사의견 체크리스트</text>
+    </g>
+    <g stroke="#0b3d5c" stroke-width="1.6" marker-end="url(#a)" fill="none">
+      <path d="M465,140 L535,100"/><path d="M465,220 L535,250"/>
+    </g>
+    <!-- outputs -->
+    <g font-size="11.5">
+      <rect x="540" y="55" width="175" height="95" rx="8" fill="#e2f3e6" stroke="#1e6b34"/>
+      <text x="627" y="78" text-anchor="middle" font-weight="700" fill="#1e6b34">화면 결과 탭</text>
+      <text x="627" y="100" text-anchor="middle" fill="#1e6b34">요약 · 풋팅검증</text>
+      <text x="627" y="118" text-anchor="middle" fill="#1e6b34">체크리스트 · 증감분석</text>
+      <text x="627" y="136" text-anchor="middle" fill="#1e6b34">연결 vs 별도 등</text>
+      <rect x="540" y="200" width="175" height="105" rx="8" fill="#e2f3e6" stroke="#1e6b34"/>
+      <text x="627" y="223" text-anchor="middle" font-weight="700" fill="#1e6b34">Excel 결과 파일</text>
+      <text x="627" y="245" text-anchor="middle" fill="#1e6b34">다운로드 폴더에 자동 저장</text>
+      <text x="627" y="265" text-anchor="middle" fill="#1e6b34">개요 · 풋팅요약 · 예외</text>
+      <text x="627" y="285" text-anchor="middle" fill="#1e6b34">항목별 대사 시트</text>
+    </g>
+  </svg>
+
+  <h3>무엇을 확인해 주나요?</h3>
+  <table>
+    <tr><th style="width:27%">구분</th><th>확인 내용</th></tr>
+    <tr><td><b>감사보고서 자체 검증</b></td><td>재무제표 합계·소계, 재무제표끼리의 연결고리(순이익·현금·자본), 주석 표 합계와 증감, 재무제표 금액 = 주석 금액, 주석 문장 속 금액, 주석 번호 참조, 감사의견 필수 기재사항</td></tr>
+    <tr><td><b>전기 감사보고서와 비교</b></td><td>당기 보고서에 적힌 전기 금액이 전기 보고서의 당기 금액과 같은지, 주석이 새로 생기거나 없어지거나 이름이 바뀌었는지, 감사인·의견·KAM 등 개요 변동</td></tr>
+    <tr><td><b>사업보고서와 비교</b></td><td>사업보고서에 실린 재무제표·주석, 요약재무정보, 배당 지표, 'V. 회계감사인의 감사의견 등'이 감사보고서와 같은지</td></tr>
+    <tr><td><b>XBRL · dsd파일과 비교</b></td><td>재무제표 계정과 주석 표가 XBRL 값과 같은지, 같은 보고서의 PDF와 dsd파일 숫자가 같은지</td></tr>
+    <tr><td><b>연결 vs 별도 · 증감분석</b></td><td>연결과 별도 금액 비교, 전기 대비 증감(입력한 PM 이상은 음영 표시)</td></tr>
+  </table>
+</div>
+
+<!-- ===================== 2. 준비물 ===================== -->
+<div class="page tight">
+  <h2>2. 준비물 — PC 환경과 준비할 파일</h2>
+  <h3>2-1. PC 환경 (처음 한 번만)</h3>
+  <table>
+    <tr><th style="width:28%">항목</th><th>내용</th></tr>
+    <tr><td>운영체제</td><td>Windows</td></tr>
+    <tr><td>Python 3.10 이상</td><td>python.org에서 설치. 설치 첫 화면의 <b>"Add python.exe to PATH"를 반드시 체크</b>하세요.</td></tr>
+    <tr><td>인터넷</td><td><b>처음 실행할 때만</b> 필요합니다(필요한 프로그램 부품을 내려받음). 그 뒤에는 인터넷 없이 동작합니다.</td></tr>
+    <tr><td>프로그램 폴더</td><td>받은 ZIP을 풀어 원하는 위치에 둡니다. 안에 <code>run.bat</code>, <code>app</code>, <code>main.py</code> 등이 있어야 합니다.</td></tr>
+  </table>
+
+  <h3>2-2. 준비할 파일</h3>
+  <p>DART 등에서 받은 파일을 그대로 쓰면 됩니다. 파일 이름은 바꾸지 않아도 됩니다. 프로그램이 <b>내용을 읽어서</b> 종류를 알아봅니다.</p>
+  <table>
+    <tr><th style="width:24%">파일</th><th class="c" style="width:11%">필요</th><th style="width:22%">형식</th><th>넣으면 추가되는 검증</th></tr>
+    <tr><td><b>당기 감사보고서</b><br><span class="small">연결 · 별도(개별)</span></td><td class="c"><span class="tag t-req">필수</span></td><td>PDF 또는 dsd파일</td><td>풋팅, 재무제표·주석 대사, 주석 참조, 감사의견 체크리스트, 연결 vs 별도 비교</td></tr>
+    <tr><td><b>전기 감사보고서</b><br><span class="small">연결 · 별도</span></td><td class="c"><span class="tag t-opt">선택</span></td><td>PDF · dsd파일 · XBRL ZIP</td><td>전기 금액 대사, 주석 목록 변화, 주석 표 숫자 전기 대사, 개요 변동</td></tr>
+    <tr><td><b>사업보고서</b> (당기)</td><td class="c"><span class="tag t-opt">선택</span></td><td>PDF 또는 dsd파일</td><td>감사보고서 ↔ 사업보고서 대사 (재무제표·주석, 요약재무정보, 배당, V장 감사인 관련)</td></tr>
+    <tr><td><b>XBRL</b> (당기)</td><td class="c"><span class="tag t-opt">선택</span></td><td>XBRL ZIP 1개</td><td>재무제표 계정 ↔ XBRL, 주석 ↔ XBRL 대사</td></tr>
+    <tr><td><b>같은 보고서의 다른 형식</b></td><td class="c"><span class="tag t-opt">선택</span></td><td>PDF와 dsd파일을 함께</td><td>PDF ↔ dsd파일 숫자 대사 (분석은 dsd파일로 하고 PDF와 맞춰 봄)</td></tr>
+  </table>
+  <div class="note">
+    <b>팁</b> — 모든 파일을 한꺼번에 선택해서 올리면 됩니다. 연결/별도, 당기/전기, PDF/dsd파일/XBRL, 사업보고서 여부를
+    표지와 내용으로 판단해 자동으로 칸에 배정합니다. 당기·전기 파일을 바꿔 넣어도 재무제표 표지의 기수로 바로잡습니다.
+  </div>
+  <div class="warn">
+    <b>주의</b> — 스캔(이미지) PDF는 글자를 읽을 수 없어 분석되지 않습니다. 이미지가 아닌 글자로 작성된 원본 PDF를 쓰세요.
+    의견거절 등으로 재무제표가 첨부되지 않은 보고서는 풋팅할 대상이 없습니다.
+  </div>
+
+  <h3>2-3. 화면에서 입력할 값</h3>
+  <table>
+    <tr><th style="width:28%">입력 칸</th><th>설명</th></tr>
+    <tr><td>회사명 / 기준년월</td><td>결과 Excel 파일 이름이 됩니다(예: OO전자2612.xlsx). 비워 두면 review.xlsx.</td></tr>
+    <tr><td>① 보고서 종류</td><td><b>감사</b> 선택 (분반기 검토보고서는 '분반기')</td></tr>
+    <tr><td>② 재무제표 구분</td><td>연결 / 별도 / 개별 / 연결 vs 별도 — 파일을 한 번에 올리면 자동으로 정해집니다.</td></tr>
+    <tr><td>③ 적용 회계처리기준</td><td>KIFRS 또는 일반기업회계기준</td></tr>
+    <tr><td>④⑤ PM (선택)</td><td>증감분석에서 이 금액 이상 변동한 계정을 음영 표시. 비워도 리뷰는 됩니다.</td></tr>
+  </table>
+</div>
+
+<!-- ===================== 3. 설치와 실행 ===================== -->
+<div class="page">
+  <h2>3. 설치와 실행</h2>
+  <ol class="steps">
+    <li><b>Python 설치</b> — 2-1의 안내대로 설치합니다("Add python.exe to PATH" 체크).</li>
+    <li><b>프로그램 폴더에서 <code>run.bat</code> 더블클릭</b></li>
+    <li><b>처음 실행</b> — 검은 창에 설치 진행 메시지가 나오며 몇 분 걸립니다. 이때 폴더 안에 <code>.venv</code> 폴더가 새로 생깁니다.</li>
+    <li><b>프로그램 창이 뜨면 준비 완료</b> — 두 번째부터는 <code>run.bat</code>을 누르면 바로 뜹니다.</li>
+  </ol>
+
+  <h3>3-1. <code>.venv</code> 폴더는 무엇인가요?</h3>
+  <table>
+    <tr><th style="width:28%">질문</th><th>답</th></tr>
+    <tr><td>어디서 생기나요?</td><td>배포 ZIP에는 없습니다. <code>run.bat</code>을 처음 실행할 때 <b>이 PC에서</b> 만들어지는 폴더입니다.</td></tr>
+    <tr><td>무엇이 들어 있나요?</td><td>프로그램이 쓰는 부품(customtkinter, pypdf, pdfplumber, openpyxl, 끌어다 놓기용 tkinterdnd2)이 설치됩니다.</td></tr>
+    <tr><td><code>run.bat</code>은 어떻게 동작하나요?</td><td>
+      <code>.venv</code>가 없으면 → 새로 만들고 부품 설치<br>
+      있으면 → 부품이 다 있는지 확인하고 바로 실행 (빠진 부품만 추가 설치)<br>
+      손상되어 있으면 → 지우고 다시 만듦</td></tr>
+    <tr><td>왜 배포 파일에 없나요?</td><td>용량이 크고, PC마다 Python 위치가 달라 다른 PC에서 만든 것은 제대로 동작하지 않을 수 있습니다.</td></tr>
+    <tr><td>지워도 되나요?</td><td>됩니다. 다음 실행 때 다시 만들어집니다(처음 실행처럼 시간이 더 걸림).</td></tr>
+  </table>
+
+  <h3>3-2. 폴더 구성</h3>
+  <table>
+    <tr><th style="width:38%">항목</th><th style="width:34%">용도</th><th>지워도 되나</th></tr>
+    <tr><td><code>app</code>, <code>main.py</code>, <code>requirements.txt</code>, <code>run.bat</code></td><td>프로그램 본체</td><td><b>안 됨</b></td></tr>
+    <tr><td><code>.venv</code></td><td>설치된 부품</td><td>지우면 다음 실행 때 재설치</td></tr>
+    <tr><td><code>README.md</code>, <code>CLAUDE.md</code></td><td>설명·개발 이력 문서</td><td>실행에는 영향 없음</td></tr>
+    <tr><td><code>build_exe.bat</code>, <code>tests</code>, <code>.gitattributes</code>, <code>.gitignore</code></td><td>EXE 만들기·개발·GitHub 관리용</td><td>지워도 됨</td></tr>
+  </table>
+
+  <h3>3-3. 새 버전으로 바꾸기</h3>
+  <ol class="steps">
+    <li>(선택) 기존 폴더를 백업합니다.</li>
+    <li>받은 ZIP을 풀고, 안의 <code>FSS_Review_Program</code> 폴더 내용을 기존 폴더에 <b>모두 덮어씁니다</b>. <code>.venv</code>는 그대로 둡니다.</li>
+    <li><code>app\rules</code> 폴더에 새 파일(예: <code>biz_other.py</code>)이 보이면 새 버전입니다.</li>
+    <li>받은 ZIP과 압축을 푼 폴더는 지워도 됩니다.</li>
+  </ol>
+</div>
+
+<!-- ===================== 4. 사용 순서 ===================== -->
+<div class="page">
+  <h2>4. 사용 순서 (화면 따라하기)</h2>
+  <svg width="100%" viewBox="0 0 720 92" xmlns="http://www.w3.org/2000/svg">
+    <defs><marker id="b" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0b3d5c"/></marker></defs>
+    <g font-size="11.5" text-anchor="middle">
+      <rect x="2" y="12" width="128" height="66" rx="8" fill="#e6eef4" stroke="#0b3d5c"/><text x="66" y="40" font-weight="700" fill="#0b3d5c">① 보고서 종류</text><text x="66" y="60" fill="#0b3d5c">'감사' 선택</text>
+      <rect x="148" y="12" width="128" height="66" rx="8" fill="#e6eef4" stroke="#0b3d5c"/><text x="212" y="40" font-weight="700" fill="#0b3d5c">⑥ 파일 올리기</text><text x="212" y="60" fill="#0b3d5c">한 번에 여러 개</text>
+      <rect x="294" y="12" width="128" height="66" rx="8" fill="#e6eef4" stroke="#0b3d5c"/><text x="358" y="40" font-weight="700" fill="#0b3d5c">자동 배정 확인</text><text x="358" y="60" fill="#0b3d5c">칸별 파일 이름</text>
+      <rect x="440" y="12" width="128" height="66" rx="8" fill="#0b3d5c"/><text x="504" y="40" font-weight="700" fill="#fff">▶ 리뷰 시작</text><text x="504" y="60" fill="#fff">진행 막대 표시</text>
+      <rect x="586" y="12" width="132" height="66" rx="8" fill="#e2f3e6" stroke="#1e6b34"/><text x="652" y="40" font-weight="700" fill="#1e6b34">결과 확인</text><text x="652" y="60" fill="#1e6b34">탭 + Excel 자동저장</text>
+    </g>
+    <g stroke="#0b3d5c" stroke-width="1.6" marker-end="url(#b)"><path d="M130,45 L146,45"/><path d="M276,45 L292,45"/><path d="M422,45 L438,45"/><path d="M568,45 L584,45"/></g>
+  </svg>
+  <ol class="steps">
+    <li><b>회사명 / 기준년월 입력</b> — 결과 파일 이름에 쓰입니다.</li>
+    <li><b>① 보고서 종류에서 '감사' 선택</b></li>
+    <li><b>⑥ 보고서 파일 업로드 → '📂 파일 한 번에 올리기 (여러 개 선택)'</b> 을 눌러 준비한 파일을 모두 선택합니다.
+      <span class="small">(끌어다 놓기도 지원합니다. 칸마다 '파일 선택' 버튼으로 하나씩 넣어도 됩니다.)</span></li>
+    <li><b>자동 배정 결과 확인</b> — 각 칸(당기 연결, 당기 별도, 전기, 사업보고서 등)에 알맞은 파일이 들어갔는지 봅니다.
+      빨간 <b>*</b> 표시 칸은 필수입니다. 잘못 들어갔으면 해당 칸의 '파일 선택'으로 바꿉니다.</li>
+    <li><b>② 재무제표 구분, ③ 회계처리기준 확인</b> — 연결·별도를 모두 올렸으면 '연결 vs 별도'로 자동 설정됩니다.</li>
+    <li><b>▶ 리뷰 시작</b> — 보고서 분량과 함께 올린 파일 수에 따라 수십 초~몇 분 걸립니다.</li>
+    <li><b>완료 알림</b> — "리뷰 결과를 저장했습니다"와 함께 Excel 파일 위치(<b>다운로드 폴더</b>)가 표시됩니다.
+      화면의 'Excel로 저장' 버튼으로 다른 위치에 다시 저장할 수도 있습니다.</li>
+  </ol>
+
+  <h3>화면 결과 탭</h3>
+  <table>
+    <tr><th style="width:22%">탭</th><th>내용</th></tr>
+    <tr><td>요약</td><td>전체 결과 요약과 주요 경고</td></tr>
+    <tr><td>풋팅검증</td><td>감사보고서 풋팅·대사 결과 (Excel의 풋팅 시트와 같은 내용)</td></tr>
+    <tr><td>체크리스트</td><td>감사기준서 700·701·570·706 필수 기재사항과 감사의견 판단</td></tr>
+    <tr><td>증감분석</td><td>재무상태표·손익계산서 전기 대비 증감, PM 이상 변동 표시</td></tr>
+    <tr><td>연결 vs 별도</td><td>연결·별도 재무제표 금액 비교 ('연결 vs 별도'일 때)</td></tr>
+    <tr><td>숫자 스크리닝 · 합계검증 · 회계처리 변경 · 참조자료</td><td>보조 정보 (참조 기준서, 회계처리 변경 키워드 등)</td></tr>
+  </table>
+  <div class="note">검토는 <b>Excel 결과 파일</b>로 하는 것을 권장합니다. 모든 결과가 시트별로 정리되어 있고 필터·정렬로 불일치만 골라 볼 수 있습니다.</div>
+</div>
+
+<!-- ===================== 5. 대사 지도 ===================== -->
+<div class="page">
+  <h2>5. 무엇과 무엇을 대사하는가 (대사 지도)</h2>
+  <svg width="100%" viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg">
+    <g font-size="12" text-anchor="middle">
+      <rect x="250" y="110" width="220" height="80" rx="10" fill="#0b3d5c"/>
+      <text x="360" y="142" fill="#fff" font-weight="700" font-size="14">당기 감사보고서</text>
+      <text x="360" y="166" fill="#fff">연결 · 별도 (자체 풋팅)</text>
+      <rect x="10" y="20" width="190" height="62" rx="8" fill="#e3eefc" stroke="#1d4f91"/><text x="105" y="46" font-weight="700" fill="#1d4f91">전기 감사보고서</text><text x="105" y="66" fill="#1d4f91">[B] 전기 대사</text>
+      <rect x="520" y="20" width="190" height="62" rx="8" fill="#e3eefc" stroke="#1d4f91"/><text x="615" y="46" font-weight="700" fill="#1d4f91">사업보고서</text><text x="615" y="66" fill="#1d4f91">[E] 사업보고서 대사</text>
+      <rect x="10" y="218" width="190" height="62" rx="8" fill="#e3eefc" stroke="#1d4f91"/><text x="105" y="244" font-weight="700" fill="#1d4f91">XBRL</text><text x="105" y="264" fill="#1d4f91">[C] XBRL 대사</text>
+      <rect x="520" y="218" width="190" height="62" rx="8" fill="#e3eefc" stroke="#1d4f91"/><text x="615" y="244" font-weight="700" fill="#1d4f91">같은 보고서 PDF/dsd파일</text><text x="615" y="264" fill="#1d4f91">[D] 형식 간 대사</text>
+      <rect x="265" y="230" width="190" height="50" rx="8" fill="#fff1c2" stroke="#7a5a00"/><text x="360" y="252" font-weight="700" fill="#7a5a00">연결 ↔ 별도</text><text x="360" y="270" fill="#7a5a00">[F] 금액 비교</text>
+      <rect x="265" y="20" width="190" height="50" rx="8" fill="#e2f3e6" stroke="#1e6b34"/><text x="360" y="42" font-weight="700" fill="#1e6b34">[A] 보고서 자체 검증</text><text x="360" y="60" fill="#1e6b34">풋팅 · 내부 대사</text>
+    </g>
+    <g stroke="#0b3d5c" stroke-width="2" fill="none">
+      <path d="M200,60 L250,125"/><path d="M520,60 L470,125"/><path d="M200,245 L250,175"/><path d="M520,245 L470,175"/>
+      <path d="M360,190 L360,230"/><path d="M360,70 L360,110" stroke="#1e6b34"/>
+    </g>
+  </svg>
+
+  <h3>[A] 당기 감사보고서 자체 검증 <span class="small">— 감사보고서만 넣어도 실행</span></h3>
+  <table>
+    <tr><th style="width:23%">검증</th><th>무엇을 확인하나</th><th style="width:18%">Excel 시트</th></tr>
+    <tr><td>재무제표 풋팅</td><td>재무상태표·손익계산서·현금흐름표·자본변동표의 소계·합계, 자산 = 부채 + 자본, 기초 + 증감 = 기말</td><td>FS풋팅</td></tr>
+    <tr><td>재무제표 간 대사</td><td>당기순이익(손익↔자본변동↔현금흐름), 기말현금(현금흐름↔재무상태), 자본(자본변동↔재무상태), 전기말 = 당기초</td><td>FS간대사</td></tr>
+    <tr><td>주석 풋팅</td><td>주석 표의 세로·가로 합계, 기초 + 증감 = 기말(롤포워드), 공정가치 수준 합계, 주당이익 등 계산식</td><td>주석풋팅</td></tr>
+    <tr><td>재무제표 ↔ 주석</td><td>재무제표 계정 금액 = 주석 표의 합계 금액</td><td>FS-주석대사</td></tr>
+    <tr><td>본문 서술 금액</td><td>주석 문장 속 금액(예: '12,345백만원')이 표·재무제표 금액과 같은지</td><td>본문수치대사</td></tr>
+    <tr><td>특수 검증</td><td>이익잉여금처분계산서, 영업권, 사업결합·처분 순자산, 공정가치 수준 변동 등</td><td>특수검증</td></tr>
+    <tr><td>주석 번호 참조</td><td>재무제표 '주석' 열, 감사보고서 본문(KAM 등), 주석 안의 '주석 n 참조'가 실제 해당 내용의 주석을 가리키는지</td><td>주석참조대사</td></tr>
+    <tr><td>감사의견 체크리스트</td><td>감사기준서 700·701·570·706 필수 기재사항, 감사인·의견·KAM·계속기업·강조사항 등 개요</td><td>개요 · 체크리스트 탭</td></tr>
+  </table>
+</div>
+
+<div class="page">
+  <h3 style="margin-top:0">[B] 당기 ↔ 전기 감사보고서 <span class="small">— 전기 보고서를 넣었을 때</span></h3>
+  <table>
+    <tr><th style="width:23%">대사 항목</th><th>무엇을 확인하나</th><th style="width:18%">Excel 시트</th></tr>
+    <tr><td>재무제표 전기 금액</td><td>당기 보고서의 '전기' 금액 = 전기 보고서의 '당기' 금액. 계정 통합·분리(재분류)는 자동으로 구분해 표시</td><td>전기보고서대사</td></tr>
+    <tr><td>주석 목록</td><td>주석이 새로 생김 / 없어짐 / 제목이 바뀜</td><td>주석목록비교</td></tr>
+    <tr><td>주석 표 숫자</td><td>당기 보고서 주석 표의 전기 칸 = 전기 보고서 같은 표의 당기 칸, 공정가치 수준(1·2·3) 변경</td><td>주석전기대사</td></tr>
+    <tr><td>개요 변동</td><td>감사인, 업무수행이사, 감사의견, KAM, 계속기업, 강조사항 등 전기 대비 변동 (변동 행 노란색)</td><td>개요</td></tr>
+  </table>
+
+  <h3>[C] 감사보고서 ↔ XBRL · [D] PDF ↔ dsd파일 · [F] 연결 ↔ 별도</h3>
+  <table>
+    <tr><th style="width:23%">대사 항목</th><th>무엇을 확인하나</th><th style="width:18%">Excel 시트</th></tr>
+    <tr><td>재무제표 ↔ XBRL</td><td>재무제표 계정별 금액 = XBRL 태깅 값</td><td>XBRL대사</td></tr>
+    <tr><td>주석 ↔ XBRL</td><td>XBRL에 태깅된 주석 표의 숫자 = 감사보고서 주석 표</td><td>주석XBRL대사</td></tr>
+    <tr><td>PDF ↔ dsd파일</td><td>같은 보고서를 PDF와 dsd파일로 올렸을 때 재무제표·주석의 모든 숫자 칸</td><td>PDF원문대사</td></tr>
+    <tr><td>연결 ↔ 별도</td><td>같은 계정의 연결·별도 금액 비교</td><td>연결vs별도_금액비교</td></tr>
+  </table>
+
+  <h3>[E] 감사보고서 ↔ 사업보고서 <span class="small">— 사업보고서를 넣었을 때</span></h3>
+  <table>
+    <tr><th style="width:23%">사업보고서 위치</th><th>대사 항목 ↔ 감사보고서</th><th style="width:18%">Excel 시트</th></tr>
+    <tr><td>III-2~5 (연결)재무제표·주석</td><td>재무제표 모든 행, 주석 표 모든 숫자 칸 (같은 기간끼리). 사업보고서의 3개년 표시는 당기·전기만 대사.
+      표시 방식 차이(계정 묶음·나눔, 부호, 단위)는 자동으로 구분해 표시</td><td>사업보고서대사</td></tr>
+    <tr><td>III-1 요약재무정보</td><td>요약 연결·별도 계정의 당기·전기 금액 ↔ 재무제표. 요약표 기수가 당기와 맞는지</td><td rowspan="6">사업보고서<br>기타대사</td></tr>
+    <tr><td>III-6 주요배당지표</td><td>(연결)·(별도) 당기순이익, 주당순이익 ↔ 손익계산서 / 현금배당금총액·주당배당금 ↔ 주석 / 배당성향 재계산</td></tr>
+    <tr><td>V-1 감사인·감사의견</td><td>감사인, 감사의견, 계속기업 관련 중요한 불확실성, 핵심감사사항, 강조사항 ↔ 감사보고서 본문.
+      전기 감사인이 바뀌었으면 감사보고서 기타사항 기재 여부</td></tr>
+    <tr><td>V-1 감사용역 체결현황</td><td><b>실제수행내역</b>의 감사시간(당기·전기) ↔ 감사보고서 '외부감사 실시내용' 투입시간 합계, 감사인.
+      감사보수는 감사보고서에 없어 참고로만 표시</td></tr>
+    <tr><td>V-1 내부감사기구와의 논의</td><td>회의 일자·방식·참석자·논의 내용 ↔ 감사보고서 '감사(감사위원회)와의 커뮤니케이션'</td></tr>
+    <tr><td>V-2 내부회계관리제도</td><td>감사인의 내부회계관리제도 감사(검토) 유형·의견·감사인 ↔ 감사보고서</td></tr>
+  </table>
+  <p class="small">감사보고서에 없는 정보(비감사용역, 종속기업 감사의견, 경영진·감사위원회의 내부회계 평가 등)는 대사하지 않습니다.</p>
+</div>
+
+<!-- ===================== 6. 결과물 ===================== -->
+<div class="page">
+  <h2>6. 결과물 — Excel 시트 안내</h2>
+  <p>결과 파일은 <b>다운로드 폴더</b>에 '회사명+기준년월.xlsx'로 자동 저장됩니다. '연결 vs 별도'로 실행하면 시트 이름 앞에 <b>연결_ / 별도_</b>가 붙어 두 벌이 만들어집니다.
+  넣은 파일에 따라 해당 시트만 생깁니다.</p>
+  <table>
+    <tr><th style="width:22%">시트</th><th>내용</th><th style="width:22%">언제 생기나</th></tr>
+    <tr><td><b>개요</b> (첫 시트)</td><td>회사·기간·감사인·의견·KAM·계속기업 등 개요. 전기 보고서가 있으면 전기 대비 변동 행을 노란색 표시</td><td>항상</td></tr>
+    <tr><td><b>풋팅요약</b></td><td>검증 영역별 건수: 검증건수 / 일치 / 단수차이 / 불일치 / 기타(확인필요). 사업보고서 대사 영역도 함께 표시</td><td>항상</td></tr>
+    <tr><td><b>풋팅예외</b></td><td>감사보고서 자체 검증에서 일치가 아닌 항목만 모은 목록 (영역·페이지·항목·검증식·금액·결과)</td><td>항상</td></tr>
+    <tr><td>FS풋팅 · FS간대사</td><td>재무제표 풋팅, 재무제표 간 대사 상세</td><td>항상</td></tr>
+    <tr><td>주석풋팅 · FS-주석대사</td><td>주석 표 검증, 재무제표↔주석 대사 상세</td><td>항상</td></tr>
+    <tr><td>본문수치대사 · 특수검증</td><td>주석 문장 금액 대사, 특수 계산 검증</td><td>항상</td></tr>
+    <tr><td>주석참조대사</td><td>'주석 n' 참조 번호 대사</td><td>항상</td></tr>
+    <tr><td>추출표목록</td><td>프로그램이 읽은 주석 표 목록과 표별 검증·예외 건수 — 검증되지 않은 표를 찾을 때 사용</td><td>항상</td></tr>
+    <tr><td>전기보고서대사 · 주석목록비교 · 주석전기대사</td><td>[B] 전기 감사보고서 대사</td><td>전기 보고서를 넣었을 때</td></tr>
+    <tr><td>사업보고서대사 · 사업보고서기타대사</td><td>[E] 사업보고서 대사</td><td>사업보고서를 넣었을 때</td></tr>
+    <tr><td>XBRL대사 · 주석XBRL대사</td><td>[C] XBRL 대사</td><td>XBRL을 넣었을 때</td></tr>
+    <tr><td>PDF원문대사</td><td>[D] 같은 보고서 PDF ↔ dsd파일</td><td>PDF와 dsd파일을 함께 넣었을 때</td></tr>
+    <tr><td>연결vs별도_금액비교</td><td>[F] 연결 ↔ 별도 금액</td><td>연결 vs 별도일 때</td></tr>
+    <tr><td>재무상태표 · 손익계산서</td><td>증감분석 (PM 이상 변동 음영)</td><td>항상</td></tr>
+  </table>
+
+  <h3>대사 시트의 공통 열</h3>
+  <table>
+    <tr><th style="width:22%">열</th><th>의미</th></tr>
+    <tr><td>재무제표/주석 · 표 · 행 · 열 · 기간</td><td>어느 위치의 숫자인지 (주석 번호, 표 제목, 계정 이름, 열 이름, 당기/전기)</td></tr>
+    <tr><td>OO 금액 · OO 금액 · 차이 · 단위</td><td>비교한 두 보고서의 값과 차이 (예: '감사보고서 금액' / '사업보고서 금액')</td></tr>
+    <tr><td>결과</td><td>판정 (7장 참고). 불일치는 주황색으로 칠해집니다.</td></tr>
+    <tr><td>OO 페이지</td><td>각 보고서에서 찾아볼 쪽 번호 — <b>DART 보고서 바닥글의 'Page N' 번호</b>입니다.</td></tr>
+  </table>
+</div>
+
+<!-- ===================== 7. 판정 ===================== -->
+<div class="page">
+  <h2>7. 결과 판정 읽는 법</h2>
+  <table>
+    <tr><th style="width:24%">판정</th><th>뜻</th><th style="width:30%">검토자가 할 일</th></tr>
+    <tr><td><span class="tag r-ok">일치</span></td><td>금액이 정확히 같음</td><td>확인 불필요</td></tr>
+    <tr><td><span class="tag r-ok">일치(…)</span></td><td>표시 방식만 다르고 금액은 같음. 괄호 안에 이유가 적힘<br>
+      <span class="small">예: 일치(부호표시), 일치(사업보고서는 합쳐서 표시), 일치(같은 주석에 같은 금액 있음)</span></td><td>이유만 훑어보기</td></tr>
+    <tr><td><span class="tag r-rd">단수차이</span></td><td>천원·백만원 단위 반올림 때문으로 보이는 작은 차이</td><td>단위와 차이 크기를 보고 수용 여부 판단</td></tr>
+    <tr><td><span class="tag r-ng">불일치</span></td><td>같은 항목인데 금액·내용이 다름. 괄호에 추가 설명이 붙기도 함<br>
+      <span class="small">예: 불일치(연결 금액이 기재됨 - 연결/별도 바뀜 확인)</span></td><td><b>반드시 보고서 원본(페이지 열)으로 확인</b> → 실제 오류면 회사·감사팀에 전달</td></tr>
+    <tr><td><span class="tag r-ck">확인필요(…)</span></td><td>프로그램이 확신하지 못한 항목. 한쪽에서만 읽혔거나, 짝지은 칸이 같은 항목인지 불확실하거나, 표기가 다름</td><td>보고서 원본 확인. 대부분 읽기·표 구성 차이지만 실제 차이가 섞여 있을 수 있음</td></tr>
+    <tr><td><span class="tag r-ref">참고(…)</span></td><td>정보 제공용. 예: 0원 항목, 소계 행, 금액이 아닌 숫자(수준·일수), 감사보고서에 없는 정보(감사보수)</td><td>필요할 때만 확인</td></tr>
+    <tr><td><span class="tag r-rd">…에 없음 / 미발견</span></td><td>한쪽 보고서에서 같은 항목을 찾지 못함</td><td>계정 이름 변경·통합 여부를 보고서 원본으로 확인</td></tr>
+  </table>
+  <div class="note">
+    <b>판정 원칙</b> — 프로그램은 실제 차이가 아닌데 '불일치'로 표시하는 일(오탐)을 줄이도록 만들어져 있습니다.
+    확실하지 않으면 '불일치' 대신 '확인필요'나 '참고'로 분류합니다. 그래서 <b>'불일치'는 우선순위가 가장 높은 확인 대상</b>입니다.
+  </div>
+
+  <h3>이런 경우가 자주 '확인필요'로 나옵니다</h3>
+  <ul>
+    <li>표가 여러 줄 셀(차입처·담보 내역 등)이거나 행 이름이 비어 있어 칸 짝을 확정하기 어려운 경우</li>
+    <li>사업보고서 주석이 XBRL 표준 서식이라 표 모양이 감사보고서와 다른 경우</li>
+    <li>사업보고서의 넓은 표에서 원 단위 숫자가 칸 안에서 줄바꿈된 경우 (예: '84,699,' / '123,456')</li>
+    <li>회의 참석자·논의 내용처럼 문장으로 적혀 표현이 조금씩 다른 경우</li>
+  </ul>
+</div>
+
+<!-- ===================== 8. 검토 방법 ===================== -->
+<div class="page">
+  <h2>8. 검토 방법 — 권장 순서와 관점</h2>
+  <svg width="100%" viewBox="0 0 720 84" xmlns="http://www.w3.org/2000/svg">
+    <defs><marker id="c" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0b3d5c"/></marker></defs>
+    <g font-size="11.5" text-anchor="middle">
+      <rect x="2" y="10" width="128" height="62" rx="8" fill="#e6eef4" stroke="#0b3d5c"/><text x="66" y="36" font-weight="700" fill="#0b3d5c">1. 개요</text><text x="66" y="56" fill="#0b3d5c">변동 사항 파악</text>
+      <rect x="148" y="10" width="128" height="62" rx="8" fill="#e6eef4" stroke="#0b3d5c"/><text x="212" y="36" font-weight="700" fill="#0b3d5c">2. 풋팅요약</text><text x="212" y="56" fill="#0b3d5c">영역별 불일치 수</text>
+      <rect x="294" y="10" width="128" height="62" rx="8" fill="#f8cbad" stroke="#8a2b06"/><text x="358" y="36" font-weight="700" fill="#8a2b06">3. 불일치</text><text x="358" y="56" fill="#8a2b06">원본으로 확인</text>
+      <rect x="440" y="10" width="128" height="62" rx="8" fill="#fff1c2" stroke="#7a5a00"/><text x="504" y="36" font-weight="700" fill="#7a5a00">4. 확인필요</text><text x="504" y="56" fill="#7a5a00">빠르게 훑기</text>
+      <rect x="586" y="10" width="132" height="62" rx="8" fill="#e2f3e6" stroke="#1e6b34"/><text x="652" y="36" font-weight="700" fill="#1e6b34">5. 결론 기록</text><text x="652" y="56" fill="#1e6b34">전달·조치</text>
+    </g>
+    <g stroke="#0b3d5c" stroke-width="1.6" marker-end="url(#c)"><path d="M130,41 L146,41"/><path d="M276,41 L292,41"/><path d="M422,41 L438,41"/><path d="M568,41 L584,41"/></g>
+  </svg>
+  <ol class="steps">
+    <li><b>개요 시트</b> — 감사인·의견·KAM·계속기업·강조사항을 확인하고, 노란 행(전기 대비 변동)이 의도된 변동인지 봅니다.</li>
+    <li><b>풋팅요약 시트</b> — 영역별 불일치 수를 보고 어디부터 볼지 정합니다.</li>
+    <li><b>불일치 확인</b> — 감사보고서 자체는 '풋팅예외' 시트, 보고서 간 대사는 각 대사 시트에서 결과 열을 '불일치'로 필터합니다.
+      '페이지' 열의 번호(바닥글 Page N)로 보고서 원본을 열어 숫자를 직접 대조합니다.</li>
+    <li><b>확인필요 훑기</b> — 같은 표·같은 이유로 몰려 있으면 표 구성 차이일 가능성이 큽니다. 금액이 큰 항목, 핵심 계정 위주로 확인합니다.</li>
+    <li><b>추출표목록 확인 (선택)</b> — 검증 건수가 0인 표는 프로그램이 검증하지 못한 표입니다. 중요한 표면 직접 검토합니다.</li>
+    <li><b>결론 기록</b> — 실제 오류는 위치(보고서·쪽·항목)와 금액을 정리해 회사·감사팀에 전달합니다.</li>
+  </ol>
+
+  <h3>보고서별 검토 관점</h3>
+  <table>
+    <tr><th style="width:24%">대상</th><th>눈여겨볼 점</th></tr>
+    <tr><td>감사보고서 자체</td><td>합계·소계 오류, 재무제표와 주석 금액 불일치, 순이익·현금·자본 연결고리, 존재하지 않는 주석 번호 참조, 본문 금액 오기</td></tr>
+    <tr><td>전기 감사보고서</td><td>전기 금액이 바뀌었으면 재작성·재분류 공시가 있는지, 주석 신설·삭제의 타당성, 감사인·의견 변동</td></tr>
+    <tr><td>사업보고서</td><td>재무제표·주석이 감사보고서와 같은지, 요약재무정보가 당기 기준으로 갱신됐는지, 배당지표의 연결/별도 순이익 기재,
+      V장의 감사인·의견·KAM·감사시간·회의 내역이 감사보고서와 같은지</td></tr>
+    <tr><td>XBRL · dsd파일</td><td>태깅 값 오류, 형식 변환 과정의 숫자 차이</td></tr>
+  </table>
+
+  <h3>실제로 찾아낸 차이의 예 (2026년 DART 공시 검토)</h3>
+  <table>
+    <tr><th style="width:30%">유형</th><th>예시</th></tr>
+    <tr><td>사업보고서 배당지표</td><td>(연결)·(별도) 당기순이익이 서로 바뀌어 기재됨</td></tr>
+    <tr><td>사업보고서 V장</td><td>감사위원회 회의 감사인 참석자가 감사보고서는 '업무수행이사', 사업보고서는 '업무담당매니저' / 실제 감사시간 899 vs 821</td></tr>
+    <tr><td>사업보고서 재무제표</td><td>현금흐름표 연결범위변동 123,357,908 vs 623,357,908, 계정명 '증가'가 '감소'로 표시</td></tr>
+    <tr><td>사업보고서 요약재무정보</td><td>비유동자산 3,038,995… vs 3,308,995… (숫자 자리 바뀜), 비지배지분이 전기 숫자로 기재</td></tr>
+    <tr><td>감사보고서 자체</td><td>주석 합계 오류, 존재하지 않는 '주석 35' 참조, 이익잉여금처분계산서 처분액 합계 차이</td></tr>
+  </table>
+</div>
+
+<!-- ===================== 9. FAQ ===================== -->
+<div class="page">
+  <h2>9. 문제 해결 · 자주 묻는 질문</h2>
+  <table>
+    <tr><th style="width:36%">증상 · 질문</th><th>해결</th></tr>
+    <tr><td>"Python 3.10 or newer was not found"</td><td>Python 설치 시 "Add python.exe to PATH"를 체크했는지 확인합니다. Windows 설정 &gt; 앱 실행 별칭에서 python.exe(Microsoft Store) 별칭을 끕니다.</td></tr>
+    <tr><td>"tkinter is missing"</td><td>Python 설치 프로그램 &gt; Modify에서 "tcl/tk and IDLE"을 켭니다.</td></tr>
+    <tr><td>처음 실행 때 설치가 실패함</td><td>회사망이면 프록시·방화벽을 확인합니다. 설치가 중간에 끊겼다면 <code>.venv</code> 폴더를 지우고 <code>run.bat</code>을 다시 실행합니다.</td></tr>
+    <tr><td>'댁쓽'처럼 깨진 글자 오류</td><td>예전 <code>run.bat</code>입니다. 최신 배포 파일로 바꿉니다.</td></tr>
+    <tr><td>파일이 엉뚱한 칸에 배정됨</td><td>해당 칸의 '파일 선택'으로 직접 넣습니다. 표지가 없는 파일이나 분할된 PDF는 자동 인식이 어려울 수 있습니다.</td></tr>
+    <tr><td>사업보고서를 넣었는데 대사 시트가 없음</td><td>사업보고서 칸에 배정됐는지 확인합니다. 'III. 재무에 관한 사항'을 찾지 못하면 화면 '풋팅검증' 탭에 [엔진 오류] 메시지로 이유가 표시됩니다.</td></tr>
+    <tr><td>결과 Excel이 어디 있나요?</td><td>다운로드 폴더(사용자\Downloads)의 '회사명+기준년월.xlsx'. 같은 이름이면 덮어씁니다.</td></tr>
+    <tr><td>쪽 번호가 PDF 뷰어 쪽수와 다름</td><td>쪽 번호는 보고서 바닥글의 'Page N' 기준입니다. 뷰어의 페이지 이동이 아니라 바닥글 번호로 찾으세요.</td></tr>
+    <tr><td>불일치가 너무 많이 나옴</td><td>한 표에 몰려 있으면 표를 잘못 읽은 경우가 많습니다. 보고서 원본의 표 모양(여러 줄 셀, 병합 셀)을 확인하고, 반복되면 개발 담당자에게 해당 보고서를 전달해 주세요.</td></tr>
+    <tr><td>EXE로 쓸 수 있나요?</td><td><code>build_exe.bat</code>으로 만들 수 있지만, 최신 기능 반영과 안정성 면에서 <code>run.bat</code> 사용을 권장합니다.</td></tr>
+  </table>
+
+  <div class="warn">
+    <b>다시 한번</b> — 결과는 검토를 돕는 1차 스크리닝입니다. '일치'가 많더라도 프로그램이 읽지 못한 표(추출표목록의 검증 0건)는 검증되지 않은 것이며,
+    회계처리의 적정성·공시의 충분성 같은 판단은 검토자가 직접 해야 합니다.
+  </div>
+</div>
+
+</body>
+</html>

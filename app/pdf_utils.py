@@ -55,7 +55,15 @@ def parse_number(raw: str | None) -> float | None:
 
 
 def load_pdf(path: str, extract_tables: bool = True) -> PdfDocument:
+    """PDF뿐 아니라 DART 원문(.dsd·XML)·XBRL ZIP도 받는다 - 원문/XBRL은 가상 조판한 페이지 텍스트를 쓴다."""
     doc = PdfDocument(path=path)
+    from . import doc_sources
+    lp = doc_sources.layout_pages(path)
+    if lp is not None:
+        doc.pages = doc_sources.page_texts(lp)
+        if extract_tables and doc_sources.detect_kind(path) == 'dsd':
+            doc.tables = doc_sources.dsd_tables(path)
+        return doc
     reader = PdfReader(path)
     for page in reader.pages:
         try:
