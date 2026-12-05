@@ -100,6 +100,11 @@ def _add_footing_sheets(wb, result: dict) -> None:
             br.add_sheet(wb, f"{prefix}사업보고서기타대사", d["biz_other"],
                          f"{lbl} 사업보고서 기타 대사 - 요약재무정보·주요배당지표·V. 회계감사인의 감사의견 등(감사의견·KAM·감사시간·"
                          f"감사위원회 커뮤니케이션·감사인 변경)·내부회계관리제도 감사의견")
+        if d.get("biz_review"):
+            from .rules import biz_report as br
+            br.add_sheet(wb, f"{prefix}사업보고서항목대사", d["biz_review"],
+                         f"{lbl} 사업보고서 항목별 대사 - I.회사의 개요~XII.상세표 각 항목 ↔ 감사보고서 대응 주석 "
+                         f"(종속회사 수·주식수·액면가·매출 내부거래 기준·환율 민감도 합계·재고실사일·운영실태보고서·최대주주·타법인출자 등)")
         if d.get("note_xbrl") is not None:
             nm = {"pdf": "PDF", "dsd": "원문"}.get(d.get("source_kind"), "보고서")
             fc.add_sheet(wb, f"{prefix}주석XBRL대사", d["note_xbrl"], nm, "XBRL",

@@ -353,6 +353,20 @@ def run_review(fs_type: str, accounting_standard: str, files: dict, settings: di
         except Exception as e:  # noqa: BLE001
             for d in docs:
                 d["footing_errors"].append(f"사업보고서 기타 대사 실패: {type(e).__name__}: {e}")
+        # 사업보고서 항목별 대사(I~XII장, 사용자 검토표 기준) - 연결 항목은 연결(없으면 개별) 감사보고서, IX·XII-3은 별도
+        try:
+            from .rules import biz_review as bv
+            rows = bv.check(biz_reps["_pages"], audit)
+            for side, key in side_sec.items():
+                if len(side_sec) == 1:
+                    mine = rows
+                else:
+                    mine = [r for r in rows if (r["stmt"] == "연결") == (side == "연결")]
+                secs[key]["biz_review"] = mine
+                secs[key]["footing_summary"].append(bv.summary(mine))
+        except Exception as e:  # noqa: BLE001
+            for d in docs:
+                d["footing_errors"].append(f"사업보고서 항목별 대사 실패: {type(e).__name__}: {e}")
     # 당기·전기를 바꿔 처리한 경우 개요 시트의 '전기:' 파일명 옆에 표시
     for key, lbl in (("consol", "연결"), ("separate", "별도"), ("single", fs_type)):
         pr = (result["sections"].get(key) or {}).get("prior")
